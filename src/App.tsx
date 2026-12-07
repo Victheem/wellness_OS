@@ -7,6 +7,7 @@ import { NotificationDrawer } from './components/common/NotificationDrawer';
 import { MobileAppSimulator } from './components/common/MobileAppSimulator';
 import { QuickActionModal } from './components/common/QuickActionModal';
 import { CheckInOutStation } from './components/fitness/CheckInOutStation';
+import { StaffQrPassModal } from './components/fitness/StaffQrPassModal';
 
 import { Role } from './types';
 import { OnboardingPage } from './components/onboarding/OnboardingPage';
@@ -38,19 +39,24 @@ import {
   Zap,
   Lock,
   Layers,
-  Smartphone
+  Smartphone,
+  ShieldAlert
 } from 'lucide-react';
 
 const MainAppContent: React.FC = () => {
   const {
+    currentUser,
     activeView,
     setActiveView,
+    hasPageAccess,
     selectedMemberId,
     setSelectedMemberId,
     isQuickActionModalOpen,
     setIsQuickActionModalOpen,
     isCheckInOutModalOpen,
     setIsCheckInOutModalOpen,
+    isStaffQrModalOpen,
+    setIsStaffQrModalOpen,
     isMobileAppSimulatorOpen,
     setIsMobileAppSimulatorOpen
   } = useApp();
@@ -59,7 +65,7 @@ const MainAppContent: React.FC = () => {
   const [isRoleSwitcherOpen, setIsRoleSwitcherOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
-  // Full-screen Onboarding experience with live status indicators
+  // Full-screen Front QR Gate & Clock-In Page
   if (activeView === 'onboarding') {
     return (
       <OnboardingPage
@@ -74,13 +80,33 @@ const MainAppContent: React.FC = () => {
     );
   }
 
-  // Full-screen Login page with persona quick switcher
+  // Full-screen Login page with Name, Email, Role dropdown, Password
   if (activeView === 'login') {
     return (
       <LoginPage
         initialRole={selectedLoginRole}
-        onLoginSuccess={() => {
-          // Role has been switched in AppContext
+        onLoginSuccess={(role, landingView) => {
+          if (landingView) {
+            setActiveView(landingView);
+            return;
+          }
+          if (role === 'member') {
+            setActiveView('client-portal');
+          } else if (role === 'trainer') {
+            setActiveView('trainers');
+          } else if (role === 'receptionist') {
+            setActiveView('reception');
+          } else if (role === 'finance_reviewer') {
+            setActiveView('expenses');
+          } else if (role === 'procurement_reviewer' || role === 'facilities_reviewer') {
+            setActiveView('requests');
+          } else if (role === 'dept_lead') {
+            setActiveView('departments');
+          } else if (role === 'dept_staff') {
+            setActiveView('deliverables');
+          } else {
+            setActiveView('dashboard');
+          }
         }}
         onBackToOnboarding={() => {
           setActiveView('onboarding');
@@ -89,15 +115,71 @@ const MainAppContent: React.FC = () => {
     );
   }
 
+  // Standalone full-screen QR Check-In Route if user came directly from Front Gate
+  if (activeView === 'qr-checkin' || activeView === 'checkin') {
+    return (
+      <div className="min-h-screen w-full bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-4 sm:p-6">
+        <QrCheckInView
+          onBack={() =>
+            setActiveView(
+              currentUser.role === 'member'
+                ? 'client-portal'
+                : currentUser.role === 'trainer'
+                ? 'trainers'
+                : 'onboarding'
+            )
+          }
+        />
+        <StaffQrPassModal
+          isOpen={isStaffQrModalOpen}
+          onClose={() => setIsStaffQrModalOpen(false)}
+        />
+      </div>
+    );
+  }
+
+  // Enforce Super Admin Dynamic Page Access Control
+  const normalizedViewKey =
+    activeView === 'client-qr'
+      ? 'client-portal'
+      : activeView === 'messages'
+      ? 'settings'
+      : activeView;
+
+  const isViewAuthorized =
+    currentUser.role === 'super_admin' || hasPageAccess(normalizedViewKey);
+
   // Router for views
   const renderCurrentView = () => {
+    if (!isViewAuthorized) {
+      return (
+        <div className="rounded-3xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-900 p-8 text-center shadow-sm space-y-4">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+            <ShieldAlert className="h-7 w-7" />
+          </div>
+          <h2 className="text-xl font-black text-slate-900 dark:text-white">
+            Page Access Not Assigned
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-lg mx-auto">
+            Your current role (<strong>{currentUser.role.replace('_', ' ')}</strong>) has not been assigned access to this page by the Super Admin.
+          </p>
+          <div className="flex justify-center gap-3 pt-2">
+            <button
+              onClick={() =>
+                setActiveView(currentUser.assignedPages?.[0] || 'onboarding')
+              }
+              className="rounded-xl bg-[#086938] px-5 py-2.5 text-xs font-black text-white cursor-pointer"
+            >
+              Return to Assigned Workspace
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     switch (activeView) {
       case 'dashboard':
         return <SuperAdminDashboard />;
-
-      case 'qr-checkin':
-      case 'checkin':
-        return <QrCheckInView onBack={() => setActiveView('dashboard')} />;
 
       case 'client-portal':
       case 'client-qr':
@@ -162,28 +244,28 @@ const MainAppContent: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
+    <div className="flex min-h-screen w-full bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
       {/* 1. Role-aware Dark Evergreen Sidebar */}
       <Sidebar onOpenRoleSwitcher={() => setIsRoleSwitcherOpen(true)} />
 
       {/* 2. Main Content Canvas */}
-      <div className="flex flex-1 flex-col overflow-hidden bg-[#F8FAFC] dark:bg-slate-950">
+      <div className="flex flex-1 min-w-0 flex-col overflow-hidden bg-[#F8FAFC] dark:bg-slate-950">
         {/* Top Header */}
         <Header
           onOpenRoleSwitcher={() => setIsRoleSwitcherOpen(true)}
           onOpenNotifications={() => setIsNotificationsOpen(true)}
         />
 
-        {/* Scrollable Viewport */}
-        <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl">
+        {/* Scrollable Full-Screen Viewport */}
+        <main className="flex-1 w-full overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
+          <div className="w-full">
             {renderCurrentView()}
           </div>
         </main>
 
-        {/* 3. Bottom Feature Strip matching fitdesk 2.png footer */}
-        <footer className="border-t border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 px-4 py-3 backdrop-blur-xs transition-colors duration-200">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
+        {/* Bottom Feature Strip */}
+        <footer className="border-t border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 px-4 py-3 sm:px-6 lg:px-8 backdrop-blur-xs transition-colors duration-200">
+          <div className="flex w-full flex-wrap items-center justify-between gap-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
             <div className="flex flex-wrap items-center gap-6">
               <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
                 <Sparkles className="h-4 w-4 text-[#8CE024]" />
@@ -241,6 +323,11 @@ const MainAppContent: React.FC = () => {
       <CheckInOutStation
         isOpen={isCheckInOutModalOpen}
         onClose={() => setIsCheckInOutModalOpen(false)}
+      />
+
+      <StaffQrPassModal
+        isOpen={isStaffQrModalOpen}
+        onClose={() => setIsStaffQrModalOpen(false)}
       />
 
       <QuickActionModal

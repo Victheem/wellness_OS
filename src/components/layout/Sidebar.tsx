@@ -1,6 +1,7 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { TakeHealthLogo } from '../common/TakeHealthLogo';
+import { ROLE_DEFAULT_PAGES } from '../../data/seedData';
 import {
   LayoutDashboard,
   Users,
@@ -13,7 +14,6 @@ import {
   MessageSquare,
   Bell,
   Settings,
-  HelpCircle,
   Briefcase,
   Smartphone,
   ChevronDown,
@@ -37,8 +37,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
     currentUser,
     activeView,
     setActiveView,
+    hasPageAccess,
     notifications,
     setIsCheckInOutModalOpen,
+    setIsStaffQrModalOpen,
     setIsMobileAppSimulatorOpen,
     isMobileNavOpen,
     setIsMobileNavOpen,
@@ -47,94 +49,65 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
   } = useApp();
 
   const unreadNotifs = notifications.filter(n => !n.read).length;
-
   const role = currentUser.role;
 
-  // Role-specific navigation items
+  // Master catalog of all sidebar views so Super Admin page assignment dynamically adds/removes links
+  const masterNavCatalog: {
+    id: string;
+    label: string;
+    icon: any;
+    badge?: number;
+  }[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'client-portal', label: 'Client Portal', icon: LayoutDashboard },
+    { id: 'trainers', label: 'Coach / Trainer Hub', icon: UserCheck },
+    { id: 'reception', label: 'Reception Desk', icon: LayoutDashboard },
+    { id: 'qr-checkin', label: 'QR Check-In Station', icon: QrCode },
+    { id: 'clients', label: 'Clients Directory', icon: Users },
+    { id: 'memberships', label: 'Memberships', icon: CreditCard },
+    { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
+    { id: 'workouts', label: 'Workouts', icon: Dumbbell },
+    { id: 'departments', label: 'Departments', icon: Layers },
+    { id: 'deliverables', label: 'My Work & Tasks', icon: CheckCircle2 },
+    { id: 'requests', label: 'Service Requests', icon: Briefcase },
+    { id: 'approvals', label: 'Approval Center', icon: CheckCircle2 },
+    { id: 'inventory', label: 'Inventory Store', icon: Package },
+    { id: 'expenses', label: 'Expenses & Audits', icon: Receipt },
+    { id: 'billing', label: 'Billing & Payments', icon: CreditCard },
+    { id: 'operations', label: 'Operations OS', icon: Briefcase },
+    { id: 'reports-analytics', label: 'Reports & Analytics', icon: BarChart3 },
+    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs },
+    { id: 'settings', label: 'Settings & Access', icon: Settings }
+  ];
+
+  // Determine nav items strictly governed by Super Admin page assignments
   const getNavItems = () => {
-    if (role === 'member') {
+    if (role === 'super_admin') {
       return [
-        { id: 'client-portal', label: 'My Dashboard', icon: LayoutDashboard },
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'qr-checkin', label: 'QR Check-In Station', icon: QrCode },
-        { id: 'client-qr', label: 'My QR Code Pass', icon: QrCode },
-        { id: 'attendance', label: 'My Attendance', icon: CalendarCheck },
-        { id: 'workouts', label: 'My Workouts', icon: Dumbbell },
-        { id: 'memberships', label: 'My Membership', icon: CreditCard },
-        { id: 'trainers', label: 'My Trainer', icon: UserCheck }
+        { id: 'clients', label: 'Clients', icon: Users },
+        { id: 'memberships', label: 'Memberships', icon: CreditCard },
+        { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
+        { id: 'workouts', label: 'Workouts', icon: Dumbbell },
+        { id: 'trainers', label: 'Coach / Trainers', icon: UserCheck },
+        { id: 'billing', label: 'Billing & Payments', icon: Receipt },
+        { id: 'reports-analytics', label: 'Reports & Analytics', icon: BarChart3 },
+        { id: 'operations', label: 'Operations OS', icon: Briefcase },
+        { id: 'requests', label: 'Service Requests', icon: Layers },
+        { id: 'inventory', label: 'Inventory Store', icon: Package },
+        { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadNotifs },
+        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs },
+        { id: 'settings', label: 'Settings & RBAC', icon: Settings }
       ];
     }
 
-    if (role === 'trainer') {
-      return [
-        { id: 'trainers', label: 'Trainer Hub', icon: Dumbbell },
-        { id: 'clients', label: 'Assigned Clients', icon: Users },
-        { id: 'workouts', label: 'Workout Plans', icon: Dumbbell },
-        { id: 'attendance', label: 'Client Attendance', icon: CalendarCheck },
-        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs }
-      ];
-    }
-
-    if (role === 'receptionist') {
-      return [
-        { id: 'reception', label: 'Reception Desk', icon: LayoutDashboard },
-        { id: 'qr-checkin', label: 'QR Check-In Station', icon: QrCode },
-        { id: 'clients', label: 'Members Directory', icon: Users },
-        { id: 'attendance', label: 'Daily Attendance', icon: CalendarCheck },
-        { id: 'memberships', label: 'Renewals & Plans', icon: CreditCard },
-        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs }
-      ];
-    }
-
-    if (role === 'finance_reviewer') {
-      return [
-        { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-        { id: 'expenses', label: 'Expenses & Reviews', icon: Receipt },
-        { id: 'approvals', label: 'Approval Center', icon: CheckCircle2 },
-        { id: 'billing', label: 'Billing & Settlement', icon: CreditCard },
-        { id: 'reports-analytics', label: 'Financial Analytics', icon: BarChart3 },
-        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs }
-      ];
-    }
-
-    if (role === 'procurement_reviewer') {
-      return [
-        { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-        { id: 'requests', label: 'Procurement Requests', icon: Briefcase },
-        { id: 'inventory', label: 'Inventory & Stock', icon: Package },
-        { id: 'approvals', label: 'Approvals', icon: CheckCircle2 },
-        { id: 'departments', label: 'Departments', icon: Layers },
-        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs }
-      ];
-    }
-
-    if (role === 'facilities_reviewer') {
-      return [
-        { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-        { id: 'requests', label: 'Facility Tickets', icon: Briefcase },
-        { id: 'inventory', label: 'Maintenance Spares', icon: Package },
-        { id: 'deliverables', label: 'Facility Work', icon: CheckCircle2 },
-        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs }
-      ];
-    }
-
-    // Default Super Admin & Org Admin & Gym Admin
-    return [
-      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'qr-checkin', label: 'QR Check-In Station', icon: QrCode },
-      { id: 'clients', label: 'Clients', icon: Users },
-      { id: 'memberships', label: 'Memberships', icon: CreditCard },
-      { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-      { id: 'workouts', label: 'Workouts', icon: Dumbbell },
-      { id: 'trainers', label: 'Trainers', icon: UserCheck },
-      { id: 'billing', label: 'Billing & Payments', icon: Receipt },
-      { id: 'reports-analytics', label: 'Reports & Analytics', icon: BarChart3 },
-      { id: 'operations', label: 'Operations OS', icon: Briefcase },
-      { id: 'requests', label: 'Service Requests', icon: Layers },
-      { id: 'inventory', label: 'Inventory Store', icon: Package },
-      { id: 'messages', label: 'Messages', icon: MessageSquare, badge: 6 },
-      { id: 'notifications', label: 'Notifications', icon: Bell, badge: 12 },
-      { id: 'settings', label: 'Settings', icon: Settings }
-    ];
+    const assigned = currentUser.assignedPages ?? ROLE_DEFAULT_PAGES[role] ?? [];
+    const filtered = masterNavCatalog.filter(item => {
+      if (item.id === 'notifications') return true;
+      return assigned.includes(item.id) && hasPageAccess(item.id);
+    });
+    return filtered;
   };
 
   const navItems = getNavItems();
@@ -198,7 +171,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
               <button
                 key={item.id}
                 onClick={() => handleNavClick(item)}
-                className={`group flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all duration-150 ${
+                className={`group flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all duration-150 cursor-pointer ${
                   isActive
                     ? 'bg-[#15803D] text-white shadow-sm shadow-emerald-950/30'
                     : 'text-slate-300 hover:bg-emerald-900/30 hover:text-white'
@@ -227,24 +200,39 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
             );
           })}
 
-          {/* Quick interactive phone app launcher & Onboarding page link */}
+          {/* Staff QR Clock-In Pass + Front Gate + Mobile App View */}
           <div className="pt-3 space-y-2">
+            {role !== 'member' && (
+              <button
+                onClick={() => setIsStaffQrModalOpen(true)}
+                className="flex w-full items-center justify-between rounded-xl border border-[#82C326]/40 bg-emerald-900/40 px-3.5 py-2 text-xs font-bold text-[#8CE024] hover:border-[#82C326] hover:bg-emerald-900/60 transition-all cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <QrCode className="h-4 w-4 text-[#8CE024]" />
+                  <span>My Staff QR & Clock</span>
+                </div>
+                <span className="rounded bg-[#8CE024]/20 px-1.5 py-0.5 text-[10px] font-extrabold">
+                  {currentUser.isCurrentlyClockedIn ? 'IN' : 'OUT'}
+                </span>
+              </button>
+            )}
+
             <button
               onClick={() => setActiveView('onboarding')}
-              className="flex w-full items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-900/30 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:border-[#82C326] hover:bg-emerald-900/50 hover:text-white transition-all"
+              className="flex w-full items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-900/30 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:border-[#82C326] hover:bg-emerald-900/50 hover:text-white transition-all cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 <Compass className="h-4 w-4 text-[#82C326]" />
-                <span>Onboarding Hub</span>
+                <span>Front QR Gate</span>
               </div>
               <span className="rounded bg-[#82C326]/20 px-1.5 py-0.5 text-[10px] text-[#82C326] font-extrabold">
-                11 Roles
+                Kiosk
               </span>
             </button>
 
             <button
               onClick={() => setIsMobileAppSimulatorOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl border border-emerald-700/40 bg-emerald-950/40 px-3.5 py-2 text-xs font-medium text-emerald-300 hover:border-emerald-500 hover:bg-emerald-900/40 transition-all"
+              className="flex w-full items-center justify-between rounded-xl border border-emerald-700/40 bg-emerald-950/40 px-3.5 py-2 text-xs font-medium text-emerald-300 hover:border-emerald-500 hover:bg-emerald-900/40 transition-all cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 <Smartphone className="h-4 w-4 text-[#8CE024]" />
@@ -292,7 +280,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
           <div className="mt-2 flex items-center justify-between px-1 text-[11px] text-slate-400">
             <button
               onClick={toggleDarkMode}
-              className="flex items-center gap-1 text-slate-400 hover:text-[#8CE024] transition-colors"
+              className="flex items-center gap-1 text-slate-400 hover:text-[#8CE024] transition-colors cursor-pointer"
               title="Toggle Dark / Light Theme"
             >
               {isDarkMode ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5" />}
@@ -300,7 +288,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
             </button>
             <button
               onClick={() => setActiveView('login')}
-              className="flex items-center gap-1 text-slate-400 hover:text-rose-300 transition-colors"
+              className="flex items-center gap-1 text-slate-400 hover:text-rose-300 transition-colors cursor-pointer"
               title="Sign Out to Login Page"
             >
               <LogOut className="h-3 w-3" />
@@ -308,7 +296,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
             </button>
             <button
               onClick={onOpenRoleSwitcher}
-              className="text-[#8CE024] font-semibold hover:underline"
+              className="text-[#8CE024] font-semibold hover:underline cursor-pointer"
             >
               Switch Role
             </button>

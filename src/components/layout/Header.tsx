@@ -37,6 +37,7 @@ export const Header: React.FC<HeaderProps> = ({
     setIsMobileNavOpen,
     setIsQuickActionModalOpen,
     setIsCheckInOutModalOpen,
+    setIsStaffQrModalOpen,
     setSelectedMemberId,
     setActiveView,
     notifications,
@@ -141,7 +142,7 @@ export const Header: React.FC<HeaderProps> = ({
                               className="h-7 w-7 rounded-full object-cover"
                             />
                             <div>
-                              <p className="text-xs font-bold text-slate-800">{m.fullName}</p>
+                              <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{m.fullName}</p>
                               <p className="text-[11px] text-slate-500">{m.memberNumber} • {m.currentPlanName}</p>
                             </div>
                           </div>
@@ -168,10 +169,10 @@ export const Header: React.FC<HeaderProps> = ({
                         <div
                           key={r.id}
                           onMouseDown={() => handleSelectRequest(r.id)}
-                          className="flex cursor-pointer items-center justify-between rounded-lg p-2 hover:bg-emerald-50 transition-colors"
+                          className="flex cursor-pointer items-center justify-between rounded-lg p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors"
                         >
                           <div>
-                            <p className="text-xs font-bold text-slate-800">{r.title}</p>
+                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{r.title}</p>
                             <p className="text-[11px] text-slate-500">{r.id} • {r.departmentName}</p>
                           </div>
                           <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
@@ -190,7 +191,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 sm:gap-3">
-        {/* Date Selector Badge matching prototype */}
+        {/* Date Selector Badge */}
         <div className="hidden xl:flex items-center gap-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
           <Calendar className="h-3.5 w-3.5 text-[#15803D] dark:text-[#82C326]" />
           <span>Sunday, 18 May 2025</span>
@@ -200,7 +201,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Dark Mode Toggle */}
         <button
           onClick={toggleDarkMode}
-          className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#82C326] transition-all shadow-xs"
+          className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#82C326] transition-all shadow-xs cursor-pointer"
           title="Toggle Dark / Light Mode"
         >
           {isDarkMode ? (
@@ -216,24 +217,26 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </button>
 
-        {/* QR Check-In Route Link */}
-        <button
-          onClick={() => setActiveView('qr-checkin')}
-          className="flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-[#086938] dark:text-[#82C326] hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all shadow-xs"
-          title="Open QR Check-In Station Route"
-        >
-          <QrCode className="h-3.5 w-3.5 text-[#086938] dark:text-[#82C326]" />
-          <span className="hidden sm:inline">QR Check-In</span>
-        </button>
+        {/* Staff QR & Shift Clock Link */}
+        {currentUser.role !== 'member' && (
+          <button
+            onClick={() => setIsStaffQrModalOpen(true)}
+            className="flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-[#086938] dark:text-[#82C326] hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all shadow-xs cursor-pointer"
+            title="Open My Staff QR Pass & Clock In/Out"
+          >
+            <QrCode className="h-3.5 w-3.5 text-[#086938] dark:text-[#82C326]" />
+            <span className="hidden sm:inline">My Staff QR</span>
+          </button>
+        )}
 
-        {/* Onboarding Page Link */}
+        {/* Front Page QR Gate Link */}
         <button
           onClick={() => setActiveView('onboarding')}
-          className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#086938] hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-[#086938] dark:hover:text-[#82C326] transition-all shadow-xs"
-          title="Open Onboarding Page with Role Status Indicators"
+          className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#086938] hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-[#086938] dark:hover:text-[#82C326] transition-all shadow-xs cursor-pointer"
+          title="Open Front QR Gate"
         >
           <Compass className="h-3.5 w-3.5 text-[#086938] dark:text-[#82C326]" />
-          <span className="hidden md:inline">Onboarding</span>
+          <span className="hidden md:inline">Front Gate</span>
         </button>
 
         {/* Role Switcher Pill Indicator */}

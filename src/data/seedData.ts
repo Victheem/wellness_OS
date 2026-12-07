@@ -15,8 +15,51 @@ import {
   InventoryMovement,
   DepartmentReport,
   NotificationItem,
-  AuditEvent
+  AuditEvent,
+  Role,
+  StaffClockRecord
 } from '../types';
+
+export const ALL_PLATFORM_PAGES: {
+  id: string;
+  label: string;
+  description: string;
+  category: 'Core' | 'Fitness & Clients' | 'Operations & Finance' | 'Admin';
+}[] = [
+  { id: 'dashboard', label: 'Executive Dashboard', description: 'Main command center & KPIs', category: 'Core' },
+  { id: 'qr-checkin', label: 'QR Clock-In Station', description: 'Client & Staff QR/PIN attendance kiosk', category: 'Fitness & Clients' },
+  { id: 'clients', label: 'Clients Directory', description: 'Manage member accounts & profiles', category: 'Fitness & Clients' },
+  { id: 'memberships', label: 'Membership Plans', description: 'Subscription plans & pricing cycles', category: 'Fitness & Clients' },
+  { id: 'attendance', label: 'Attendance Calendar', description: 'Daily floor attendance logs', category: 'Fitness & Clients' },
+  { id: 'trainers', label: 'Coach / Trainer Hub', description: 'Add clients, workouts & progress tracking', category: 'Fitness & Clients' },
+  { id: 'workouts', label: 'Workout Programs', description: 'Training splits & session logging', category: 'Fitness & Clients' },
+  { id: 'reception', label: 'Reception Desk', description: 'Front desk check-ins & walk-ins', category: 'Fitness & Clients' },
+  { id: 'client-portal', label: 'Client Portal', description: 'Member journey, body comp, QR & circulars', category: 'Fitness & Clients' },
+  { id: 'operations', label: 'Operations OS', description: 'Cross-department workflow matrix', category: 'Operations & Finance' },
+  { id: 'requests', label: 'Service Requests', description: 'Procurement & facilities tickets', category: 'Operations & Finance' },
+  { id: 'approvals', label: 'Approval Center', description: 'Review & approve workflows', category: 'Operations & Finance' },
+  { id: 'deliverables', label: 'Deliverables / My Work', description: 'Floor staff task execution', category: 'Operations & Finance' },
+  { id: 'inventory', label: 'Inventory Store', description: 'Stock levels & movements', category: 'Operations & Finance' },
+  { id: 'expenses', label: 'Expenses & Audits', description: 'Expense claims & finance reviews', category: 'Operations & Finance' },
+  { id: 'billing', label: 'Billing & Payments', description: 'Settlements & revenue ledger', category: 'Operations & Finance' },
+  { id: 'departments', label: 'Departments', description: 'Department overview & budgets', category: 'Operations & Finance' },
+  { id: 'reports-analytics', label: 'Reports & Analytics', description: 'Upload & review staff/dept reports', category: 'Admin' },
+  { id: 'settings', label: 'Settings & Access Control', description: 'Assign roles, page access & circulars', category: 'Admin' }
+];
+
+export const ROLE_DEFAULT_PAGES: Record<Role, string[]> = {
+  super_admin: ALL_PLATFORM_PAGES.map(p => p.id),
+  org_admin: ['dashboard', 'qr-checkin', 'clients', 'memberships', 'attendance', 'operations', 'requests', 'approvals', 'departments', 'reports-analytics', 'billing'],
+  gym_admin: ['dashboard', 'qr-checkin', 'clients', 'memberships', 'attendance', 'workouts', 'trainers', 'reception', 'reports-analytics'],
+  receptionist: ['reception', 'qr-checkin', 'clients', 'attendance', 'memberships'],
+  trainer: ['trainers', 'clients', 'workouts', 'attendance', 'qr-checkin', 'reports-analytics'],
+  dept_lead: ['departments', 'deliverables', 'inventory', 'requests', 'reports-analytics', 'qr-checkin'],
+  dept_staff: ['deliverables', 'expenses', 'inventory', 'requests', 'qr-checkin', 'reports-analytics'],
+  finance_reviewer: ['dashboard', 'expenses', 'approvals', 'billing', 'reports-analytics', 'qr-checkin'],
+  procurement_reviewer: ['dashboard', 'requests', 'inventory', 'approvals', 'departments', 'qr-checkin'],
+  facilities_reviewer: ['dashboard', 'requests', 'inventory', 'deliverables', 'qr-checkin', 'reports-analytics'],
+  member: ['client-portal', 'qr-checkin', 'attendance', 'workouts', 'memberships', 'trainers']
+};
 
 export const INITIAL_USERS: UserProfile[] = [
   {
@@ -27,7 +70,13 @@ export const INITIAL_USERS: UserProfile[] = [
     departmentId: 'dept-admin',
     departmentName: 'Administration',
     avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
-    memberId: 'THF10023'
+    memberId: 'THF10023',
+    staffCode: 'THS-100',
+    pin: '1000',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-100:VICTOR_DAN',
+    isCurrentlyClockedIn: true,
+    lastClockInTime: '08:00:00 AM',
+    assignedPages: ROLE_DEFAULT_PAGES.super_admin
   },
   {
     id: 'user-amaka-org',
@@ -36,7 +85,13 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'org_admin',
     departmentId: 'dept-admin',
     departmentName: 'Administration',
-    avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-101',
+    pin: '1010',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-101:AMAKA_OBI',
+    isCurrentlyClockedIn: true,
+    lastClockInTime: '08:15:00 AM',
+    assignedPages: ROLE_DEFAULT_PAGES.org_admin
   },
   {
     id: 'user-marcus-gym',
@@ -45,7 +100,13 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'gym_admin',
     departmentId: 'dept-fitness',
     departmentName: 'Fitness & Wellness',
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-102',
+    pin: '1020',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-102:MARCUS_COLE',
+    isCurrentlyClockedIn: true,
+    lastClockInTime: '06:45:00 AM',
+    assignedPages: ROLE_DEFAULT_PAGES.gym_admin
   },
   {
     id: 'user-blessing-recep',
@@ -54,7 +115,13 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'receptionist',
     departmentId: 'dept-fitness',
     departmentName: 'Fitness & Wellness',
-    avatarUrl: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-103',
+    pin: '1030',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-103:BLESSING_ADEYEMI',
+    isCurrentlyClockedIn: true,
+    lastClockInTime: '06:30:00 AM',
+    assignedPages: ROLE_DEFAULT_PAGES.receptionist
   },
   {
     id: 'user-john-trainer',
@@ -63,7 +130,13 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'trainer',
     departmentId: 'dept-fitness',
     departmentName: 'Fitness & Wellness',
-    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-104',
+    pin: '1040',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-104:JOHN_DOE',
+    isCurrentlyClockedIn: true,
+    lastClockInTime: '07:00:00 AM',
+    assignedPages: ROLE_DEFAULT_PAGES.trainer
   },
   {
     id: 'user-fatima-spa',
@@ -72,7 +145,12 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'dept_lead',
     departmentId: 'dept-spa',
     departmentName: 'Spa & Wellness',
-    avatarUrl: 'https://images.unsplash.com/photo-1567532939604-b6b5b0db2604?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1567532939604-b6b5b0db2604?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-105',
+    pin: '1050',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-105:FATIMA_BELLO',
+    isCurrentlyClockedIn: false,
+    assignedPages: ROLE_DEFAULT_PAGES.dept_lead
   },
   {
     id: 'user-chidi-staff',
@@ -81,7 +159,12 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'dept_staff',
     departmentId: 'dept-fitness',
     departmentName: 'Fitness & Wellness',
-    avatarUrl: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-106',
+    pin: '1060',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-106:CHIDI_NWOSU',
+    isCurrentlyClockedIn: false,
+    assignedPages: ROLE_DEFAULT_PAGES.dept_staff
   },
   {
     id: 'user-kelechi-fin',
@@ -90,7 +173,12 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'finance_reviewer',
     departmentId: 'dept-finance',
     departmentName: 'Finance',
-    avatarUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-107',
+    pin: '1070',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-107:KELECHI_EZE',
+    isCurrentlyClockedIn: false,
+    assignedPages: ROLE_DEFAULT_PAGES.finance_reviewer
   },
   {
     id: 'user-zainab-proc',
@@ -99,7 +187,12 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'procurement_reviewer',
     departmentId: 'dept-procurement',
     departmentName: 'Procurement',
-    avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-108',
+    pin: '1080',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-108:ZAINAB_ALIYU',
+    isCurrentlyClockedIn: false,
+    assignedPages: ROLE_DEFAULT_PAGES.procurement_reviewer
   },
   {
     id: 'user-tunde-fac',
@@ -108,7 +201,13 @@ export const INITIAL_USERS: UserProfile[] = [
     role: 'facilities_reviewer',
     departmentId: 'dept-facilities',
     departmentName: 'Facilities',
-    avatarUrl: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=256&q=80'
+    avatarUrl: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=256&q=80',
+    staffCode: 'THS-109',
+    pin: '1090',
+    staffQrValue: 'TH-FITDESK:STAFF:THS-109:TUNDE_BAKARE',
+    isCurrentlyClockedIn: true,
+    lastClockInTime: '06:00:00 AM',
+    assignedPages: ROLE_DEFAULT_PAGES.facilities_reviewer
   },
   {
     id: 'user-victor-member',
@@ -116,7 +215,44 @@ export const INITIAL_USERS: UserProfile[] = [
     email: 'victor.dan@client.takehealth.ng',
     role: 'member',
     memberId: 'THF10023',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80'
+    pin: '4829',
+    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
+    assignedPages: ROLE_DEFAULT_PAGES.member
+  }
+];
+
+export const INITIAL_STAFF_CLOCK: StaffClockRecord[] = [
+  {
+    id: 'stf-clk-1',
+    userId: 'user-john-trainer',
+    userName: 'John Doe',
+    staffCode: 'THS-104',
+    role: 'trainer',
+    date: '2025-05-18',
+    clockInTime: '07:00:00 AM',
+    method: 'QR'
+  },
+  {
+    id: 'stf-clk-2',
+    userId: 'user-blessing-recep',
+    userName: 'Blessing Adeyemi',
+    staffCode: 'THS-103',
+    role: 'receptionist',
+    date: '2025-05-18',
+    clockInTime: '06:30:00 AM',
+    method: 'PIN'
+  },
+  {
+    id: 'stf-clk-3',
+    userId: 'user-john-trainer',
+    userName: 'John Doe',
+    staffCode: 'THS-104',
+    role: 'trainer',
+    date: '2025-05-17',
+    clockInTime: '06:55:00 AM',
+    clockOutTime: '04:05:00 PM',
+    durationMinutes: 550,
+    method: 'QR'
   }
 ];
 
@@ -287,6 +423,11 @@ export const INITIAL_MEMBERS: Member[] = [
     height: '6ft 1in',
     currentWeight: 82,
     targetWeight: 75,
+    bodyFat: 15.8,
+    muscleMass: 41.6,
+    bmi: 23.8,
+    restingHeartRate: 62,
+    pin: '4829',
     profilePhoto: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
     address: 'Plot 14 Admiralty Way, Lekki Phase 1, Lagos',
     emergencyContact: {
@@ -323,6 +464,11 @@ export const INITIAL_MEMBERS: Member[] = [
     height: '5ft 7in',
     currentWeight: 68,
     targetWeight: 62,
+    bodyFat: 22.1,
+    muscleMass: 28.4,
+    bmi: 22.4,
+    restingHeartRate: 66,
+    pin: '2419',
     profilePhoto: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
     address: 'Victoria Island, Lagos',
     emergencyContact: {
@@ -1048,10 +1194,31 @@ export const INITIAL_REPORTS: DepartmentReport[] = [
 
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
+    id: 'notif-circular-1',
+    title: 'Official Circular: Q2 QR & 4-Digit PIN Clock-In Protocol',
+    message: 'All TakeHealth staff and active members must clock in and out using either their personalised QR pass or 4-digit security PIN at the Front Gate terminal.',
+    type: 'info',
+    category: 'official_circular',
+    senderName: 'Victor Dan (Super Admin)',
+    timestamp: 'Today, 07:30 AM',
+    read: false
+  },
+  {
+    id: 'notif-circular-2',
+    title: 'Official Circular: Hydrotherapy & Studio B Maintenance Window',
+    message: 'Routine sterilization and HVAC filter calibration will run Sunday 10:00 PM – Monday 5:00 AM. Morning classes resume normally at 6:00 AM.',
+    type: 'warning',
+    category: 'official_circular',
+    senderName: 'TakeHealth Operations & Facilities',
+    timestamp: 'Yesterday',
+    read: false
+  },
+  {
     id: 'notif-1',
     title: '18 Membership Renewals Due',
     message: '18 memberships are expiring in the next 7 days, including 5 expiring tomorrow.',
     type: 'warning',
+    category: 'general',
     timestamp: '10 mins ago',
     read: false
   },
@@ -1060,6 +1227,7 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
     title: 'Equipment Request Approved',
     message: 'REQ-2025-082 for Spa Lavender Essential Oils was approved by Kelechi Eze (Finance).',
     type: 'success',
+    category: 'general',
     timestamp: '1 hour ago',
     read: false
   },
@@ -1068,6 +1236,7 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
     title: 'Inventory Alert: Below Reorder Point',
     message: 'Pure French Lavender Essential Oil is down to 3 bottles (Minimum: 6).',
     type: 'alert',
+    category: 'general',
     timestamp: '3 hours ago',
     read: false
   },
@@ -1076,6 +1245,7 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
     title: 'New Member Registration',
     message: 'Jane Eze registered for Standard Membership via Reception.',
     type: 'info',
+    category: 'general',
     timestamp: 'Yesterday',
     read: true
   }

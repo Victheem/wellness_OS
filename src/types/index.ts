@@ -21,6 +21,19 @@ export type DepartmentType =
   | 'facilities'
   | 'administration';
 
+export interface StaffClockRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  staffCode: string;
+  role: Role;
+  date: string;
+  clockInTime: string;
+  clockOutTime?: string;
+  durationMinutes?: number;
+  method: 'QR' | 'PIN';
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -31,6 +44,13 @@ export interface UserProfile {
   avatarUrl?: string;
   phone?: string;
   memberId?: string; // If role is member or staff also has member profile
+  assignedPages?: string[]; // Pages assigned by Super Admin in Settings
+  staffCode?: string; // e.g. THS-101
+  pin?: string; // 4-digit clock-in/out PIN
+  staffQrValue?: string;
+  isCurrentlyClockedIn?: boolean;
+  lastClockInTime?: string;
+  lastClockOutTime?: string;
 }
 
 export interface Department {
@@ -92,6 +112,11 @@ export interface Member {
   height: string; // e.g. "6ft 1in"
   currentWeight: number; // in kg
   targetWeight: number; // in kg
+  bodyFat?: number; // %
+  muscleMass?: number; // kg
+  bmi?: number;
+  restingHeartRate?: number;
+  pin?: string; // 4-digit personalised clock-in PIN
   profilePhoto: string;
   address: string;
   emergencyContact: {
@@ -297,6 +322,9 @@ export interface DepartmentReport {
     label: string;
     value: string;
   }[];
+  attachmentName?: string;
+  attachmentSize?: string;
+  recipientRole?: 'super_admin' | 'org_admin';
   reviewedBy?: string;
   feedback?: string;
 }
@@ -306,6 +334,8 @@ export interface NotificationItem {
   title: string;
   message: string;
   type: 'info' | 'warning' | 'success' | 'alert';
+  category?: 'general' | 'official_circular';
+  senderName?: string;
   timestamp: string;
   read: boolean;
   actionUrl?: string;
@@ -317,7 +347,7 @@ export interface AuditEvent {
   role: string;
   timestamp: string;
   department: string;
-  recordType: 'Member' | 'Attendance' | 'Request' | 'Expense' | 'Inventory' | 'Report' | 'Plan';
+  recordType: 'Member' | 'Attendance' | 'Request' | 'Expense' | 'Inventory' | 'Report' | 'Plan' | 'UserAccess' | 'StaffClock';
   recordId: string;
   action: string;
   previousStatus?: string;

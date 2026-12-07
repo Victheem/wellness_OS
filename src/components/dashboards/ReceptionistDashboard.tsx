@@ -117,15 +117,15 @@ export const ReceptionistDashboard: React.FC = () => {
       </div>
 
       {/* Fast Barcode/QR Punch Bar */}
-      <div className="rounded-3xl border-2 border-emerald-500/40 bg-emerald-50/30 p-6 shadow-sm">
-        <div className="max-w-xl mx-auto text-center space-y-3">
+      <div className="rounded-3xl border-2 border-emerald-500/40 bg-emerald-50/30 dark:bg-emerald-950/20 p-6 shadow-sm">
+        <div className="w-full max-w-4xl mx-auto text-center space-y-3">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#15803D] text-white">
             <ScanLine className="h-6 w-6 text-[#8CE024] animate-pulse" />
           </div>
-          <h3 className="text-base font-black text-slate-900">
+          <h3 className="text-base font-black text-slate-900 dark:text-slate-100">
             Instant Barcode / QR Scanner Input
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Scan physical member card, phone screen, or type Member ID (e.g. <strong>THF10023</strong>)
           </p>
 
@@ -135,7 +135,7 @@ export const ReceptionistDashboard: React.FC = () => {
               placeholder="Scan or enter Member ID (e.g. THF10023, THF10024...)"
               value={inputCode}
               onChange={e => setInputCode(e.target.value)}
-              className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs focus:border-[#15803D] focus:outline-none"
+              className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 shadow-xs focus:border-[#15803D] focus:outline-none"
             />
             <button
               type="submit"
@@ -149,8 +149,8 @@ export const ReceptionistDashboard: React.FC = () => {
             <div
               className={`rounded-xl p-3 text-xs font-bold ${
                 feedback.type === 'success'
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                  : 'bg-rose-100 text-rose-800 border border-rose-300'
+                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
+                  : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800'
               }`}
             >
               {feedback.message}

@@ -18,7 +18,8 @@ import {
   InventoryMovement,
   DepartmentReport,
   NotificationItem,
-  AuditEvent
+  AuditEvent,
+  StaffClockRecord
 } from '../types';
 import {
   INITIAL_USERS,
@@ -37,9 +38,21 @@ import {
   INITIAL_MOVEMENTS,
   INITIAL_REPORTS,
   INITIAL_NOTIFICATIONS,
-  INITIAL_AUDIT_EVENTS
+  INITIAL_AUDIT_EVENTS,
+  INITIAL_STAFF_CLOCK,
+  ROLE_DEFAULT_PAGES
 } from '../data/seedData';
+import { verifyAndDecryptToken } from '../utils/qrSecurity';
 import confetti from 'canvas-confetti';
+
+interface ClockPunchResult {
+  success: boolean;
+  entityType?: 'client' | 'staff';
+  action?: 'clock-in' | 'clock-out';
+  name?: string;
+  code?: string;
+  message: string;
+}
 
 interface AppContextType {
   currentUser: UserProfile;
@@ -48,6 +61,7 @@ interface AppContextType {
   plans: MembershipPlan[];
   cycles: MembershipCycle[];
   attendance: AttendanceRecord[];
+  staffClockHistory: StaffClockRecord[];
   workouts: WorkoutSession[];
   metrics: FitnessMetric[];
   achievements: Achievement[];
@@ -70,6 +84,8 @@ interface AppContextType {
   setIsQuickActionModalOpen: (open: boolean) => void;
   isCheckInOutModalOpen: boolean;
   setIsCheckInOutModalOpen: (open: boolean) => void;
+  isStaffQrModalOpen: boolean;
+  setIsStaffQrModalOpen: (open: boolean) => void;
   isMobileAppSimulatorOpen: boolean;
   setIsMobileAppSimulatorOpen: (open: boolean) => void;
   isMobileNavOpen: boolean;
@@ -77,9 +93,15 @@ interface AppContextType {
 
   // Actions
   switchRole: (role: Role) => void;
+  loginUser: (input: { name: string; email: string; role: Role; password?: string }) => { user: UserProfile; landingView: string };
+  hasPageAccess: (pageId: string) => boolean;
+  updateUserRoleAndPages: (userId: string, role: Role, assignedPages: string[]) => void;
+  createStaffUser: (data: { name: string; email: string; role: Role; departmentName?: string; assignedPages?: string[] }) => UserProfile;
   checkInMember: (memberId: string) => { success: boolean; message: string; member?: Member };
   checkOutMember: (memberId: string) => { success: boolean; message: string; duration?: number };
-  registerMember: (data: Partial<Member> & { planId: string }) => Member;
+  toggleStaffClock: (userId: string, method?: 'QR' | 'PIN') => ClockPunchResult;
+  clockInOutByPinOrQr: (codeOrPin: string) => ClockPunchResult;
+  registerMember: (data: Partial<Member> & { planId: string; pin?: string }) => Member;
   renewMembership: (memberId: string, planId: string, discount?: number, notes?: string) => void;
   createRequest: (req: Omit<OperationalRequest, 'id' | 'createdAt' | 'comments' | 'status'>) => OperationalRequest;
   updateRequestStatus: (requestId: string, status: RequestStatus, comment?: string) => void;
@@ -91,6 +113,7 @@ interface AppContextType {
   recordInventoryMovement: (itemId: string, type: InventoryMovement['type'], qty: number, reason: string) => void;
   submitDepartmentReport: (report: Omit<DepartmentReport, 'id' | 'submissionDate' | 'status'>) => void;
   reviewDepartmentReport: (reportId: string, status: 'Approved' | 'Returned', feedback?: string) => void;
+  publishOfficialCircular: (title: string, message: string, type?: NotificationItem['type']) => void;
   markNotificationAsRead: (id: string) => void;
   markAllNotificationsAsRead: () => void;
   resetDemoData: () => void;
@@ -102,7 +125,7 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-const STORAGE_KEY = 'takehealth_fitdesk_state_v1';
+const STORAGE_KEY = 'takehealth_fitdesk_state_v2';
 const THEME_STORAGE_KEY = 'takehealth_theme_mode';
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -144,6 +167,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [plans, setPlans] = useState<MembershipPlan[]>(INITIAL_PLANS);
   const [cycles, setCycles] = useState<MembershipCycle[]>(INITIAL_CYCLES);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>(INITIAL_ATTENDANCE);
+  const [staffClockHistory, setStaffClockHistory] = useState<StaffClockRecord[]>(INITIAL_STAFF_CLOCK);
   const [workouts, setWorkouts] = useState<WorkoutSession[]>(INITIAL_WORKOUTS);
   const [metrics, setMetrics] = useState<FitnessMetric[]>(INITIAL_METRICS);
   const [achievements, setAchievements] = useState<Achievement[]>(INITIAL_ACHIEVEMENTS);
@@ -162,6 +186,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [isQuickActionModalOpen, setIsQuickActionModalOpen] = useState(false);
   const [isCheckInOutModalOpen, setIsCheckInOutModalOpen] = useState(false);
+  const [isStaffQrModalOpen, setIsStaffQrModalOpen] = useState(false);
   const [isMobileAppSimulatorOpen, setIsMobileAppSimulatorOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
 
@@ -171,10 +196,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
+        if (parsed.users) setUsers(parsed.users);
         if (parsed.members) setMembers(parsed.members);
         if (parsed.plans) setPlans(parsed.plans);
         if (parsed.cycles) setCycles(parsed.cycles);
         if (parsed.attendance) setAttendance(parsed.attendance);
+        if (parsed.staffClockHistory) setStaffClockHistory(parsed.staffClockHistory);
         if (parsed.requests) setRequests(parsed.requests);
         if (parsed.expenses) setExpenses(parsed.expenses);
         if (parsed.deliverables) setDeliverables(parsed.deliverables);
@@ -197,10 +224,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
+          users,
           members,
           plans,
           cycles,
           attendance,
+          staffClockHistory,
           requests,
           expenses,
           deliverables,
@@ -216,10 +245,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   }, [
     hasLoaded,
+    users,
     members,
     plans,
     cycles,
     attendance,
+    staffClockHistory,
     requests,
     expenses,
     deliverables,
@@ -230,39 +261,169 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     auditLogs
   ]);
 
+  const getDefaultLandingView = (role: Role, allowedPages?: string[]): string => {
+    const preferredOrder: Record<Role, string> = {
+      super_admin: 'dashboard',
+      org_admin: 'dashboard',
+      gym_admin: 'dashboard',
+      receptionist: 'reception',
+      trainer: 'trainers',
+      member: 'client-portal',
+      dept_lead: 'departments',
+      dept_staff: 'deliverables',
+      finance_reviewer: 'expenses',
+      procurement_reviewer: 'requests',
+      facilities_reviewer: 'requests'
+    };
+    const ideal = preferredOrder[role] || 'dashboard';
+    if (!allowedPages || allowedPages.length === 0) return ideal;
+    if (allowedPages.includes(ideal)) return ideal;
+    return allowedPages[0] || ideal;
+  };
+
   // Switch role and update view appropriately
   const switchRole = (role: Role) => {
     const userMatch = users.find(u => u.role === role);
-    if (userMatch) {
-      setCurrentUser(userMatch);
+    const activeProfile: UserProfile = userMatch || {
+      id: `user-${role}`,
+      name: role.replace('_', ' ').toUpperCase(),
+      email: `${role}@takehealth.ng`,
+      role,
+      staffCode: `THS-${Math.floor(110 + Math.random() * 890)}`,
+      pin: String(Math.floor(1000 + Math.random() * 8999)),
+      assignedPages: ROLE_DEFAULT_PAGES[role] || ['dashboard']
+    };
+    setCurrentUser(activeProfile);
+
+    if (role === 'member') {
+      const linked = members.find(m => m.memberNumber === activeProfile.memberId || m.email.toLowerCase() === activeProfile.email.toLowerCase());
+      setSelectedMemberId(linked?.id || 'mem-victor');
+    }
+    setActiveView(getDefaultLandingView(role, activeProfile.assignedPages));
+  };
+
+  // Explicit login with Name, Email, Role, Password
+  const loginUser = (input: { name: string; email: string; role: Role; password?: string }) => {
+    const cleanEmail = input.email.trim().toLowerCase();
+    const cleanName = input.name.trim() || 'TakeHealth User';
+
+    // Match existing user by email first, or fall back to matching role defaults
+    let existing = users.find(u => u.email.toLowerCase() === cleanEmail);
+
+    if (!existing) {
+      const roleTemplate = users.find(u => u.role === input.role);
+      const matchedMember = members.find(
+        m => m.email.toLowerCase() === cleanEmail || m.fullName.toLowerCase() === cleanName.toLowerCase()
+      );
+      const randomPin = String(Math.floor(1000 + Math.random() * 8999));
+      const newCode = `THS-${Math.floor(200 + Math.random() * 799)}`;
+
+      existing = {
+        id: `user-${Date.now()}`,
+        name: cleanName,
+        email: input.email.trim() || `${cleanName.toLowerCase().replace(/\s+/g, '.')}@takehealth.ng`,
+        role: input.role,
+        departmentName: roleTemplate?.departmentName || (input.role === 'member' ? undefined : 'Operations'),
+        avatarUrl: matchedMember?.profilePhoto || roleTemplate?.avatarUrl,
+        memberId: matchedMember?.memberNumber,
+        staffCode: input.role === 'member' ? undefined : newCode,
+        pin: matchedMember?.pin || randomPin,
+        staffQrValue: input.role === 'member' ? undefined : `TH-FITDESK:STAFF:${newCode}:${cleanName.toUpperCase().replace(/\s+/g, '_')}`,
+        assignedPages: ROLE_DEFAULT_PAGES[input.role] || ['dashboard']
+      };
+      setUsers(prev => [existing!, ...prev]);
     } else {
-      setCurrentUser({
-        id: `user-${role}`,
-        name: role.replace('_', ' ').toUpperCase(),
-        email: `${role}@takehealth.ng`,
-        role
-      });
+      // Update name/role if user logged in with an updated name or switched role in dropdown
+      const updatedRole = input.role;
+      const updatedPages =
+        existing.role === updatedRole && existing.assignedPages
+          ? existing.assignedPages
+          : ROLE_DEFAULT_PAGES[updatedRole];
+      existing = {
+        ...existing,
+        name: cleanName || existing.name,
+        role: updatedRole,
+        assignedPages: updatedPages
+      };
+      setUsers(prev => prev.map(u => (u.id === existing!.id ? existing! : u)));
     }
 
-    // Role-based landing view
-    if (role === 'member') {
-      setActiveView('client-portal');
-      setSelectedMemberId('mem-victor');
-    } else if (role === 'trainer') {
-      setActiveView('trainers');
-    } else if (role === 'receptionist') {
-      setActiveView('reception');
-    } else if (role === 'finance_reviewer') {
-      setActiveView('expenses');
-    } else if (role === 'procurement_reviewer') {
-      setActiveView('requests');
-    } else if (role === 'facilities_reviewer') {
-      setActiveView('requests');
-    } else if (role === 'dept_lead' || role === 'dept_staff') {
-      setActiveView('deliverables');
-    } else {
-      setActiveView('dashboard');
+    setCurrentUser(existing);
+
+    if (existing.role === 'member') {
+      const linked = members.find(
+        m => m.memberNumber === existing!.memberId || m.email.toLowerCase() === existing!.email.toLowerCase()
+      );
+      setSelectedMemberId(linked?.id || 'mem-victor');
     }
+
+    const landingView = getDefaultLandingView(existing.role, existing.assignedPages);
+    setActiveView(landingView);
+    return { user: existing, landingView };
+  };
+
+  // Super Admin dynamic page access check
+  const hasPageAccess = (pageId: string): boolean => {
+    if (currentUser.role === 'super_admin') return true;
+    const assigned = currentUser.assignedPages ?? ROLE_DEFAULT_PAGES[currentUser.role] ?? [];
+    // Always allow viewing client/qr-checkin when logged in or when explicitly assigned
+    if (pageId === 'notifications' || pageId === 'onboarding' || pageId === 'login') return true;
+    return assigned.includes(pageId);
+  };
+
+  const updateUserRoleAndPages = (userId: string, role: Role, assignedPages: string[]) => {
+    setUsers(prev =>
+      prev.map(u => {
+        if (u.id === userId) {
+          const updated = { ...u, role, assignedPages };
+          if (currentUser.id === userId) {
+            setCurrentUser(updated);
+          }
+          return updated;
+        }
+        return u;
+      })
+    );
+    const target = users.find(u => u.id === userId);
+    addAuditEvent(
+      'UserAccess',
+      userId,
+      'Update Role & Page Access',
+      `Super Admin assigned role "${role}" and ${assignedPages.length} pages to ${target?.name || userId}.`
+    );
+    addNotification(
+      'Permissions Updated',
+      `${target?.name || 'User'} access updated (${assignedPages.length} active pages).`,
+      'info'
+    );
+  };
+
+  const createStaffUser = (data: {
+    name: string;
+    email: string;
+    role: Role;
+    departmentName?: string;
+    assignedPages?: string[];
+  }): UserProfile => {
+    const code = `THS-${Math.floor(110 + users.length + Math.random() * 80)}`;
+    const pin = String(Math.floor(1000 + Math.random() * 8999));
+    const newUser: UserProfile = {
+      id: `user-${Date.now()}`,
+      name: data.name,
+      email: data.email,
+      role: data.role,
+      departmentName: data.departmentName || 'Operations',
+      staffCode: code,
+      pin,
+      staffQrValue: `TH-FITDESK:STAFF:${code}:${data.name.toUpperCase().replace(/\s+/g, '_')}`,
+      isCurrentlyClockedIn: false,
+      assignedPages: data.assignedPages || ROLE_DEFAULT_PAGES[data.role] || ['dashboard'],
+      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80'
+    };
+    setUsers(prev => [newUser, ...prev]);
+    addAuditEvent('UserAccess', newUser.id, 'Create Staff Account', `Created ${data.name} (${data.role}) with Staff Code ${code} & PIN ${pin}.`);
+    addNotification('Staff Account Created', `${data.name} assigned as ${data.role.replace('_', ' ')} (${code}).`, 'success');
+    return newUser;
   };
 
   const addAuditEvent = (
@@ -430,27 +591,203 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   };
 
-  // REGISTER NEW MEMBER
-  const registerMember = (data: Partial<Member> & { planId: string }): Member => {
+  // STAFF CLOCK IN / CLOCK OUT
+  const toggleStaffClock = (userId: string, method: 'QR' | 'PIN' = 'QR'): ClockPunchResult => {
+    const staff = users.find(u => u.id === userId || u.staffCode === userId);
+    if (!staff) {
+      return { success: false, message: 'Staff member not found.' };
+    }
+
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const dateStr = now.toISOString().split('T')[0];
+
+    if (staff.isCurrentlyClockedIn) {
+      const duration = Math.floor(Math.random() * 120) + 240;
+      setUsers(prev =>
+        prev.map(u =>
+          u.id === staff.id
+            ? { ...u, isCurrentlyClockedIn: false, lastClockOutTime: timeStr }
+            : u
+        )
+      );
+      if (currentUser.id === staff.id) {
+        setCurrentUser(prev => ({ ...prev, isCurrentlyClockedIn: false, lastClockOutTime: timeStr }));
+      }
+      setStaffClockHistory(prev =>
+        prev.map(rec =>
+          rec.userId === staff.id && !rec.clockOutTime
+            ? { ...rec, clockOutTime: timeStr, durationMinutes: duration }
+            : rec
+        )
+      );
+      addAuditEvent('StaffClock', staff.id, 'Staff Clock-Out', `${staff.name} (${staff.staffCode}) clocked out via ${method}.`);
+      addNotification('Staff Clocked Out', `${staff.name} clocked out at ${timeStr}.`, 'info');
+      return {
+        success: true,
+        entityType: 'staff',
+        action: 'clock-out',
+        name: staff.name,
+        code: staff.staffCode,
+        message: `${staff.name} (${staff.staffCode}) clocked OUT at ${timeStr}. Shift logged.`
+      };
+    } else {
+      const newClock: StaffClockRecord = {
+        id: `stf-clk-${Date.now()}`,
+        userId: staff.id,
+        userName: staff.name,
+        staffCode: staff.staffCode || 'THS-STAFF',
+        role: staff.role,
+        date: dateStr,
+        clockInTime: timeStr,
+        method
+      };
+      setUsers(prev =>
+        prev.map(u =>
+          u.id === staff.id
+            ? { ...u, isCurrentlyClockedIn: true, lastClockInTime: timeStr }
+            : u
+        )
+      );
+      if (currentUser.id === staff.id) {
+        setCurrentUser(prev => ({ ...prev, isCurrentlyClockedIn: true, lastClockInTime: timeStr }));
+      }
+      setStaffClockHistory(prev => [newClock, ...prev]);
+      addAuditEvent('StaffClock', staff.id, 'Staff Clock-In', `${staff.name} (${staff.staffCode}) clocked in via ${method}.`);
+      addNotification('Staff Clocked In', `${staff.name} started shift at ${timeStr}.`, 'success');
+      try {
+        confetti({ particleCount: 45, spread: 55, origin: { y: 0.7 }, colors: ['#8CE024', '#086938'] });
+      } catch {}
+      return {
+        success: true,
+        entityType: 'staff',
+        action: 'clock-in',
+        name: staff.name,
+        code: staff.staffCode,
+        message: `Welcome ${staff.name}! Staff Clock-In confirmed at ${timeStr}.`
+      };
+    }
+  };
+
+  // UNIFIED CLOCK IN / OUT BY PIN, ID OR QR TOKEN (Clients & Staff)
+  const clockInOutByPinOrQr = (codeOrPin: string): ClockPunchResult => {
+    const query = codeOrPin.trim();
+    if (!query) {
+      return { success: false, message: 'Please enter a Member/Staff ID, 4-digit PIN, or scan QR code.' };
+    }
+
+    // 1. Check encrypted member QR URL/token
+    let token = query;
+    if (token.includes('token=')) {
+      const match = token.match(/token=([a-zA-Z0-9_-]+)/);
+      if (match && match[1]) token = match[1];
+    }
+    const decrypted = verifyAndDecryptToken(token);
+    if (decrypted.valid && decrypted.payload) {
+      const m = members.find(
+        mem => mem.id === decrypted.payload?.memberId || mem.memberNumber === decrypted.payload?.memberNumber
+      );
+      if (m) {
+        if (m.isCurrentlyCheckedIn) {
+          const res = checkOutMember(m.id);
+          return {
+            success: res.success,
+            entityType: 'client',
+            action: 'clock-out',
+            name: m.fullName,
+            code: m.memberNumber,
+            message: res.message
+          };
+        }
+        const res = checkInMember(m.id);
+        return {
+          success: res.success,
+          entityType: 'client',
+          action: 'clock-in',
+          name: m.fullName,
+          code: m.memberNumber,
+          message: res.message
+        };
+      }
+    }
+
+    // 2. Check Staff by staffCode, staffQrValue, PIN, or name
+    const staffMatch = users.find(
+      u =>
+        u.role !== 'member' &&
+        ((u.staffCode && u.staffCode.toLowerCase() === query.toLowerCase()) ||
+          (u.pin && u.pin === query) ||
+          (u.staffQrValue && u.staffQrValue.toLowerCase() === query.toLowerCase()) ||
+          u.name.toLowerCase() === query.toLowerCase())
+    );
+    if (staffMatch) {
+      return toggleStaffClock(staffMatch.id, /^\d{4}$/.test(query) ? 'PIN' : 'QR');
+    }
+
+    // 3. Check Member by memberNumber, PIN, qrCodeValue, or name
+    const memberMatch = members.find(
+      m =>
+        m.memberNumber.toLowerCase() === query.toLowerCase() ||
+        (m.pin && m.pin === query) ||
+        m.qrCodeValue.toLowerCase() === query.toLowerCase() ||
+        m.fullName.toLowerCase() === query.toLowerCase()
+    );
+    if (memberMatch) {
+      if (memberMatch.isCurrentlyCheckedIn) {
+        const res = checkOutMember(memberMatch.id);
+        return {
+          success: res.success,
+          entityType: 'client',
+          action: 'clock-out',
+          name: memberMatch.fullName,
+          code: memberMatch.memberNumber,
+          message: res.message
+        };
+      }
+      const res = checkInMember(memberMatch.id);
+      return {
+        success: res.success,
+        entityType: 'client',
+        action: 'clock-in',
+        name: memberMatch.fullName,
+        code: memberMatch.memberNumber,
+        message: res.message
+      };
+    }
+
+    return {
+      success: false,
+      message: `No matching Client or Staff record found for "${query}". Try Member ID (THF10023), Staff Code (THS-104), or 4-digit PIN (4829 / 1040).`
+    };
+  };
+
+  // REGISTER NEW MEMBER + AUTO-PROVISION CLIENT PORTAL ACCOUNT & QR PIN
+  const registerMember = (data: Partial<Member> & { planId: string; pin?: string }): Member => {
     const count = members.length + 1;
     const memberNumber = `THF${10020 + count}`;
     const plan = plans.find(p => p.id === data.planId) || plans[0];
     const today = new Date();
     const renewalDate = new Date();
     renewalDate.setDate(today.getDate() + plan.cycleDays);
+    const clientPin = data.pin || String(Math.floor(1000 + Math.random() * 8999));
 
     const newMember: Member = {
       id: `mem-${Date.now()}`,
       memberNumber,
       fullName: data.fullName || 'New Member',
-      email: data.email || 'member@takehealth.ng',
+      email: data.email || `${memberNumber.toLowerCase()}@client.takehealth.ng`,
       phone: data.phone || '+234 800 000 0000',
       gender: data.gender || 'Male',
       dob: data.dob || '1995-01-01',
       bloodGroup: data.bloodGroup || 'O+',
-      height: data.height || "5ft 10in",
+      height: data.height || '5ft 10in',
       currentWeight: data.currentWeight || 75,
       targetWeight: data.targetWeight || 70,
+      bodyFat: data.bodyFat ?? 18.5,
+      muscleMass: data.muscleMass ?? 36.2,
+      bmi: data.bmi ?? 23.4,
+      restingHeartRate: data.restingHeartRate ?? 65,
+      pin: clientPin,
       profilePhoto: data.profilePhoto || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
       address: data.address || 'Lekki, Lagos',
       emergencyContact: data.emergencyContact || {
@@ -461,20 +798,33 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       currentPlanId: plan.id,
       currentPlanName: plan.name,
       status: 'Active',
-      trainerId: data.trainerId,
-      trainerName: data.trainerName,
+      trainerId: data.trainerId || currentUser.id,
+      trainerName: data.trainerName || currentUser.name,
       joinedDate: today.toISOString().split('T')[0],
       nextRenewalDate: renewalDate.toISOString().split('T')[0],
       daysRemaining: plan.cycleDays,
       workoutStreak: 0,
       monthlyAttendanceRate: 100,
-      qrCodeValue: `TH-FITDESK:MEMBER:${memberNumber}:${data.fullName?.toUpperCase().replace(/\s+/g, '_')}:${renewalDate.toISOString().split('T')[0]}`,
+      qrCodeValue: `TH-FITDESK:MEMBER:${memberNumber}:${(data.fullName || 'MEMBER').toUpperCase().replace(/\s+/g, '_')}:${renewalDate.toISOString().split('T')[0]}`,
       isCurrentlyCheckedIn: false,
       fitnessGoal: data.fitnessGoal || 'General Fitness & Health',
       allergies: data.allergies || 'None'
     };
 
     setMembers(prev => [newMember, ...prev]);
+
+    // Auto-create Client Portal Login Account
+    const clientPortalAccount: UserProfile = {
+      id: `user-client-${Date.now()}`,
+      name: newMember.fullName,
+      email: newMember.email,
+      role: 'member',
+      memberId: newMember.memberNumber,
+      pin: clientPin,
+      avatarUrl: newMember.profilePhoto,
+      assignedPages: ROLE_DEFAULT_PAGES.member
+    };
+    setUsers(prev => [clientPortalAccount, ...prev]);
 
     // Create Cycle #1 (Historical integrity: never overwritten!)
     const cycle1: MembershipCycle = {
@@ -487,19 +837,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       endDate: renewalDate.toISOString().split('T')[0],
       amountPaid: plan.price,
       discount: 0,
-      trainerId: data.trainerId,
-      trainerName: data.trainerName,
+      trainerId: newMember.trainerId,
+      trainerName: newMember.trainerName,
       attendanceDays: 0,
       totalCycleDays: plan.cycleDays,
-      startingWeight: data.currentWeight || 75,
+      startingWeight: newMember.currentWeight,
       status: 'active',
       notes: 'Initial registration onboarding cycle.',
       createdAt: new Date().toISOString()
     };
     setCycles(prev => [cycle1, ...prev]);
 
-    addAuditEvent('Member', newMember.id, 'Register Member', `Registered ${newMember.fullName} on ${plan.name} (${memberNumber}).`);
-    addNotification('New Member Registered', `${newMember.fullName} enrolled into ${plan.name}.`, 'success');
+    addAuditEvent('Member', newMember.id, 'Register Client & Create Portal', `Created ${newMember.fullName} (${memberNumber}, PIN: ${clientPin}) with Client Portal access.`);
+    addNotification('Client Portal Created', `${newMember.fullName} enrolled on ${plan.name} with personalised QR & PIN (${clientPin}).`, 'success');
 
     return newMember;
   };
@@ -742,6 +1092,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addNotification('Report Reviewed', `Report ${reportId} marked as ${status}.`, 'info');
   };
 
+  const publishOfficialCircular = (
+    title: string,
+    message: string,
+    type: NotificationItem['type'] = 'info'
+  ) => {
+    const newCircular: NotificationItem = {
+      id: `notif-circular-${Date.now()}`,
+      title: title.startsWith('Official Circular') ? title : `Official Circular: ${title}`,
+      message,
+      type,
+      category: 'official_circular',
+      senderName: `${currentUser.name} (${currentUser.role.replace('_', ' ')})`,
+      timestamp: 'Just now',
+      read: false
+    };
+    setNotifications(prev => [newCircular, ...prev]);
+    addAuditEvent('UserAccess', newCircular.id, 'Broadcast Official Circular', `Published circular: "${newCircular.title}"`);
+  };
+
   const markNotificationAsRead = (id: string) => {
     setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
   };
@@ -752,10 +1121,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const resetDemoData = () => {
     localStorage.removeItem(STORAGE_KEY);
+    setUsers(INITIAL_USERS);
     setMembers(INITIAL_MEMBERS);
     setPlans(INITIAL_PLANS);
     setCycles(INITIAL_CYCLES);
     setAttendance(INITIAL_ATTENDANCE);
+    setStaffClockHistory(INITIAL_STAFF_CLOCK);
     setRequests(INITIAL_REQUESTS);
     setExpenses(INITIAL_EXPENSES);
     setDeliverables(INITIAL_DELIVERABLES);
@@ -777,6 +1148,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         plans,
         cycles,
         attendance,
+        staffClockHistory,
         workouts,
         metrics,
         achievements,
@@ -798,14 +1170,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setIsQuickActionModalOpen,
         isCheckInOutModalOpen,
         setIsCheckInOutModalOpen,
+        isStaffQrModalOpen,
+        setIsStaffQrModalOpen,
         isMobileAppSimulatorOpen,
         setIsMobileAppSimulatorOpen,
         isMobileNavOpen,
         setIsMobileNavOpen,
 
         switchRole,
+        loginUser,
+        hasPageAccess,
+        updateUserRoleAndPages,
+        createStaffUser,
         checkInMember,
         checkOutMember,
+        toggleStaffClock,
+        clockInOutByPinOrQr,
         registerMember,
         renewMembership,
         createRequest,
@@ -818,6 +1198,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         recordInventoryMovement,
         submitDepartmentReport,
         reviewDepartmentReport,
+        publishOfficialCircular,
         markNotificationAsRead,
         markAllNotificationsAsRead,
         resetDemoData,

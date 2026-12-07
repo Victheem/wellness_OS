@@ -26,7 +26,10 @@ import {
   Building2,
   Receipt,
   Truck,
-  Wrench
+  Wrench,
+  FileText,
+  Paperclip,
+  SlidersHorizontal
 } from 'lucide-react';
 
 export const SuperAdminDashboard: React.FC = () => {
@@ -34,6 +37,8 @@ export const SuperAdminDashboard: React.FC = () => {
     members,
     attendance,
     requests,
+    reports,
+    reviewDepartmentReport,
     setActiveView,
     setSelectedMemberId,
     setIsCheckInOutModalOpen,
@@ -137,31 +142,116 @@ export const SuperAdminDashboard: React.FC = () => {
       {/* 1. Header Banner matching prototype */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Good Morning, Victor! 👋
           </h1>
-          <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 mt-1">
             Here's what's happening at TakeHealth FitDesk today.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Sunday, 18 May 2025 dropdown */}
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs">
-            <Calendar className="h-4 w-4 text-[#15803D]" />
-            <span>Sunday, 18 May 2025</span>
-            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setActiveView('settings')}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#82C326] transition-all shadow-xs cursor-pointer"
+          >
+            <SlidersHorizontal className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
+            <span>Assign Roles & Pages</span>
+          </button>
 
           <button
             onClick={() => setIsCheckInOutModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-[#15803D] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#166534] transition-all"
+            className="flex items-center gap-1.5 rounded-xl bg-[#15803D] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#166534] transition-all cursor-pointer"
           >
             <QrCode className="h-4 w-4 text-[#8CE024]" />
             <span>Scan Station</span>
           </button>
         </div>
       </div>
+
+      {/* Incoming Uploaded Staff & Coach Reports Panel */}
+      {reports.length > 0 && (
+        <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="rounded-xl bg-emerald-100 dark:bg-emerald-950 p-2 text-[#15803D] dark:text-[#82C326]">
+                <FileText className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Incoming Staff & Coach Reports ({reports.length})
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Uploaded reports dispatched directly to Super Admin for review
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveView('reports-analytics')}
+              className="text-xs font-bold text-[#15803D] dark:text-[#82C326] hover:underline cursor-pointer"
+            >
+              View All Reports →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {reports.slice(0, 4).map(rep => (
+              <div
+                key={rep.id}
+                className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-4 flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-slate-900 dark:text-white">
+                      {rep.departmentName} • {rep.reportType}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                        rep.status === 'Approved'
+                          ? 'bg-emerald-100 dark:bg-emerald-950 text-[#15803D] dark:text-[#82C326]'
+                          : rep.status === 'Returned'
+                          ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                          : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      {rep.status}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Submitted by <strong className="text-slate-800 dark:text-slate-200">{rep.submittedBy}</strong> • {rep.period}
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 mt-2 line-clamp-2">
+                    {rep.highlights}
+                  </p>
+                  {rep.attachmentName && (
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-1 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300">
+                      <Paperclip className="h-3 w-3 text-[#086938] dark:text-[#82C326]" />
+                      {rep.attachmentName} {rep.attachmentSize ? `(${rep.attachmentSize})` : ''}
+                    </span>
+                  )}
+                </div>
+
+                {rep.status === 'Submitted' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      onClick={() => reviewDepartmentReport(rep.id, 'Approved', 'Reviewed & acknowledged by Super Admin.')}
+                      className="rounded-lg bg-[#086938] hover:bg-[#064e29] px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      Approve Report
+                    </button>
+                    <button
+                      onClick={() => reviewDepartmentReport(rep.id, 'Returned', 'Please add updated breakdown.')}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Return
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Global Enterprise Systems & Consolidated Stats (Moved from Onboarding per user request) */}
       <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-gradient-to-r from-[#0B2A20] via-[#0E3D2E] to-[#086938] p-5 text-white shadow-xl">
