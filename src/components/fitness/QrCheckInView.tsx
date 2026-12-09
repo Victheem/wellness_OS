@@ -1,20 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Member } from '../../types';
 import { ClientQrGenerator } from './ClientQrGenerator';
+import { ClockConfirmationModal } from './ClockConfirmationModal';
+import { UserAvatar } from '../common/UserAvatar';
 import {
   QrCode,
   ArrowLeft,
-  CheckCircle2,
   XCircle,
   Flame,
-  Search,
   Compass,
   Sun,
   Moon,
   ChevronRight,
-  LogOut,
-  Users,
+  LogIn,
   KeyRound
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -26,6 +25,7 @@ interface QrCheckInViewProps {
 export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
   const {
     currentUser,
+    isAuthenticated,
     users,
     members,
     attendance,
@@ -49,11 +49,13 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
   const [activeTab, setActiveTab] = useState<'station' | 'digital-pass'>('station');
   const [directoryTab, setDirectoryTab] = useState<'clients' | 'staff'>('clients');
   const [inputCode, setInputCode] = useState('');
-  const [feedback, setFeedback] = useState<{
-    type: 'success' | 'error';
-    title: string;
+  const [errorBanner, setErrorBanner] = useState<{ title: string; message: string } | null>(null);
+  const [clockPopup, setClockPopup] = useState<{
+    action: 'clock-in' | 'clock-out';
+    entityType: 'client' | 'staff';
+    name: string;
+    code?: string;
     message: string;
-    streak?: number;
   } | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
@@ -61,50 +63,77 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
   const isCheckedIn = selectedMember?.isCurrentlyCheckedIn;
   const staffUsers = users.filter(u => u.role !== 'member');
 
+  // After congratulations popup finishes, return directly to the Front QR Code page waiting for next client/staff
+  const handlePopupComplete = useCallback(() => {
+    setClockPopup(null);
+    setInputCode('');
+    setActiveView('onboarding');
+  }, [setActiveView]);
+
+  const handleGoToLogin = useCallback(() => {
+    setClockPopup(null);
+    setActiveView('login');
+  }, [setActiveView]);
+
   const handlePunchMember = (memberToPunch: Member) => {
     setIsProcessing(true);
+    setErrorBanner(null);
     setTimeout(() => {
       setIsProcessing(false);
       if (memberToPunch.isCurrentlyCheckedIn) {
-        checkOutMember(memberToPunch.id);
-        setFeedback({
-          type: 'success',
-          title: 'Client Clocked Out',
-          message: `${memberToPunch.fullName} (${memberToPunch.memberNumber}) has checked out. Session duration recorded.`
+        const res = checkOutMember(memberToPunch.id);
+        setClockPopup({
+          action: 'clock-out',
+          entityType: 'client',
+          name: memberToPunch.fullName,
+          code: memberToPunch.memberNumber,
+          message: res.message || `${memberToPunch.fullName} has clocked out. Session duration recorded.`
         });
       } else {
-        checkInMember(memberToPunch.id);
-        try {
-          confetti({
-            particleCount: 70,
-            spread: 60,
-            origin: { y: 0.7 },
-            colors: ['#8CE024', '#086938', '#3B82F6']
+        const res = checkInMember(memberToPunch.id);
+        if (res.success) {
+          try {
+            confetti({
+              particleCount: 70,
+              spread: 60,
+              origin: { y: 0.65 },
+              colors: ['#8CE024', '#086938', '#3B82F6']
+            });
+          } catch {}
+          setClockPopup({
+            action: 'clock-in',
+            entityType: 'client',
+            name: memberToPunch.fullName,
+            code: memberToPunch.memberNumber,
+            message: res.message || `${memberToPunch.fullName} turnstile gate unlocked.`
           });
-        } catch {}
-        setFeedback({
-          type: 'success',
-          title: 'Client Clocked In!',
-          message: `${memberToPunch.fullName} (${memberToPunch.memberNumber}) turnstile gate unlocked.`,
-          streak: memberToPunch.workoutStreak + 1
-        });
+        } else {
+          setErrorBanner({ title: 'Unable to Clock In', message: res.message });
+          setTimeout(() => setErrorBanner(null), 5000);
+        }
       }
-      setTimeout(() => setFeedback(null), 6000);
-    }, 250);
+    }, 200);
   };
 
   const handlePunchStaff = (userId: string) => {
     setIsProcessing(true);
+    setErrorBanner(null);
     setTimeout(() => {
       setIsProcessing(false);
       const res = toggleStaffClock(userId, 'QR');
-      setFeedback({
-        type: res.success ? 'success' : 'error',
-        title: res.action === 'clock-out' ? 'Staff Clocked Out' : 'Staff Clocked In',
-        message: res.message
-      });
-      setTimeout(() => setFeedback(null), 6000);
-    }, 250);
+      if (res.success) {
+        setClockPopup({
+          action: res.action || 'clock-in',
+          entityType: 'staff',
+          name: res.name || 'Staff Member',
+          code: res.code,
+          message: res.message
+        });
+      } else {
+        setErrorBanner({ title: 'Staff Clock Failed', message: res.message });
+        setTimeout(() => setErrorBanner(null), 5000);
+      }
+    }, 200);
   };
 
   // Handle manual Client/Staff ID, 4-digit PIN, or QR token
@@ -113,33 +142,45 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
     const query = inputCode.trim();
     if (!query) return;
 
+    setErrorBanner(null);
     const result = clockInOutByPinOrQr(query);
     if (result.success) {
       setInputCode('');
-      setFeedback({
-        type: 'success',
-        title: `${result.entityType === 'staff' ? 'Staff' : 'Client'} ${
-          result.action === 'clock-out' ? 'Clocked Out' : 'Clocked In'
-        }`,
+      if (result.action === 'clock-in') {
+        try {
+          confetti({
+            particleCount: 70,
+            spread: 60,
+            origin: { y: 0.65 },
+            colors: ['#8CE024', '#086938', '#3B82F6']
+          });
+        } catch {}
+      }
+      setClockPopup({
+        action: result.action || 'clock-in',
+        entityType: result.entityType || 'client',
+        name: result.name || 'TakeHealth Member',
+        code: result.code,
         message: result.message
       });
     } else {
-      setFeedback({
-        type: 'error',
+      setErrorBanner({
         title: 'ID / PIN / QR Not Matched',
         message: result.message
       });
+      setTimeout(() => setErrorBanner(null), 5000);
     }
-    setTimeout(() => setFeedback(null), 6000);
   };
 
   const handleBackNavigation = () => {
+    if (!isAuthenticated) {
+      setActiveView('onboarding');
+      return;
+    }
     if (onBack) {
       onBack();
-    } else if (currentUser.role === 'member') {
-      setActiveView('client-portal');
     } else {
-      setActiveView('dashboard');
+      setActiveView('onboarding');
     }
   };
 
@@ -153,7 +194,7 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
             className="flex items-center gap-2 rounded-xl bg-[#086938] hover:bg-[#06502a] text-white px-4 py-2 text-xs font-black transition-all shadow-md active:scale-95 ring-2 ring-[#82C326]/40 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4 text-[#82C326]" />
-            <span>← Back</span>
+            <span>{isAuthenticated ? '← Back' : '← Back to QR Page'}</span>
           </button>
 
           <button
@@ -161,10 +202,10 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
             className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:border-emerald-300 transition-all cursor-pointer"
           >
             <Compass className="h-3.5 w-3.5 text-[#086938] dark:text-[#82C326]" />
-            <span>Front Page</span>
+            <span>QR Gate</span>
           </button>
 
-          {currentUser.role !== 'member' && (
+          {isAuthenticated && currentUser.role !== 'member' && (
             <button
               onClick={() => setIsStaffQrModalOpen(true)}
               className="flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-2 text-xs font-bold text-[#086938] dark:text-[#82C326] transition-all cursor-pointer"
@@ -176,10 +217,10 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
 
           <button
             onClick={() => setActiveView('login')}
-            className="hidden md:flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 transition-all cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 px-3 py-2 text-xs font-bold text-[#086938] dark:text-[#82C326] hover:bg-emerald-100 transition-all cursor-pointer"
           >
-            <LogOut className="h-3.5 w-3.5 text-slate-400" />
-            <span>Login</span>
+            <LogIn className="h-3.5 w-3.5" />
+            <span>Login to Portal</span>
           </button>
         </div>
 
@@ -191,28 +232,30 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
 
         {/* Right Tabs & Theme */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-bold">
-            <button
-              onClick={() => setActiveTab('station')}
-              className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
-                activeTab === 'station'
-                  ? 'bg-white dark:bg-slate-900 text-[#086938] dark:text-[#82C326] shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              Scanner Station
-            </button>
-            <button
-              onClick={() => setActiveTab('digital-pass')}
-              className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
-                activeTab === 'digital-pass'
-                  ? 'bg-white dark:bg-slate-900 text-[#086938] dark:text-[#82C326] shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              Client QR Pass
-            </button>
-          </div>
+          {isAuthenticated && (
+            <div className="flex items-center rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-bold">
+              <button
+                onClick={() => setActiveTab('station')}
+                className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
+                  activeTab === 'station'
+                    ? 'bg-white dark:bg-slate-900 text-[#086938] dark:text-[#82C326] shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Scanner Station
+              </button>
+              <button
+                onClick={() => setActiveTab('digital-pass')}
+                className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
+                  activeTab === 'digital-pass'
+                    ? 'bg-white dark:bg-slate-900 text-[#086938] dark:text-[#82C326] shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Client QR Pass
+              </button>
+            </div>
+          )}
 
           <button
             onClick={toggleDarkMode}
@@ -224,44 +267,21 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
         </div>
       </div>
 
-      {/* Feedback Banner */}
-      {feedback && (
-        <div
-          className={`rounded-2xl border p-4 shadow-md transition-all ${
-            feedback.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 text-[#086938] dark:text-emerald-200'
-              : 'border-rose-200 bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200'
-          }`}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              {feedback.type === 'success' ? (
-                <div className="rounded-xl bg-[#82C326] p-2 text-[#086938]">
-                  <CheckCircle2 className="h-5 w-5" />
-                </div>
-              ) : (
-                <div className="rounded-xl bg-rose-200 text-rose-800 p-2">
-                  <XCircle className="h-5 w-5" />
-                </div>
-              )}
-              <div>
-                <p className="text-sm font-extrabold">{feedback.title}</p>
-                <p className="text-xs opacity-90 mt-0.5">{feedback.message}</p>
-              </div>
-            </div>
-
-            {feedback.streak && (
-              <span className="flex items-center gap-1 rounded-full bg-[#82C326] px-3 py-1 text-xs font-black text-[#086938] shadow-xs">
-                <Flame className="h-4 w-4 text-[#086938]" />
-                <span>Streak: {feedback.streak} Days</span>
-              </span>
-            )}
+      {/* Error Banner */}
+      {errorBanner && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 dark:bg-rose-950/60 p-4 text-rose-800 dark:text-rose-200 shadow-md flex items-center gap-3">
+          <div className="rounded-xl bg-rose-200 text-rose-800 p-2">
+            <XCircle className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-sm font-extrabold">{errorBanner.title}</p>
+            <p className="text-xs opacity-90 mt-0.5">{errorBanner.message}</p>
           </div>
         </div>
       )}
 
       {/* Main Tab Content */}
-      {activeTab === 'digital-pass' ? (
+      {activeTab === 'digital-pass' && isAuthenticated ? (
         <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-sm">
           <div className="mb-4 flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>
@@ -280,7 +300,7 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <ClientQrGenerator initialMemberId={selectedMember.id} />
+          <ClientQrGenerator initialMemberId={selectedMember?.id} />
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -317,52 +337,61 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
                     Scan Client or Staff QR Badge / Enter 4-Digit PIN
                   </p>
                   <p className="text-[10px] text-slate-400 mt-0.5">
-                    Automatically routes to Client Attendance or Staff Shift Clock
+                    Confirms clock-in/out and returns to the QR page for the next person
                   </p>
                 </div>
               </div>
 
-              {/* Quick One-Tap Punch for Selected Client */}
-              <div className="mt-4 rounded-2xl bg-white/5 border border-white/10 p-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={selectedMember.profilePhoto}
-                      alt={selectedMember.fullName}
-                      className="h-11 w-11 rounded-full object-cover ring-2 ring-[#82C326]"
-                    />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-extrabold text-white">
-                          {selectedMember.fullName}
-                        </h4>
-                        <span className="rounded bg-[#82C326] px-1.5 py-0.2 text-[9px] font-black text-[#086938] font-mono">
-                          PIN: {selectedMember.pin || '4829'}
-                        </span>
+              {/* Direct One-Tap Gate Punch for Selected Client */}
+              {selectedMember ? (
+                <div className="mt-4 rounded-2xl bg-white/5 border border-white/10 p-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <UserAvatar
+                        src={selectedMember.profilePhoto}
+                        name={selectedMember.fullName}
+                        className="h-11 w-11 rounded-full ring-2 ring-[#82C326]"
+                        textClassName="text-sm"
+                      />
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-sm font-extrabold text-white">
+                            {selectedMember.fullName}
+                          </h4>
+                          {selectedMember.pin && (
+                            <span className="rounded bg-[#82C326] px-1.5 py-0.2 text-[9px] font-black text-[#086938] font-mono">
+                              PIN: {selectedMember.pin}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          {selectedMember.memberNumber} • Status:{' '}
+                          <strong className={isCheckedIn ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
+                            {isCheckedIn ? 'Currently Inside' : 'Checked Out'}
+                          </strong>
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-400">
-                        {selectedMember.memberNumber} • Status:{' '}
-                        <strong className={isCheckedIn ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
-                          {isCheckedIn ? 'Currently Inside' : 'Checked Out'}
-                        </strong>
-                      </p>
                     </div>
-                  </div>
 
-                  <button
-                    onClick={() => handlePunchMember(selectedMember)}
-                    disabled={isProcessing}
-                    className={`flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black text-white shadow-lg transition-all active:scale-95 cursor-pointer ${
-                      isCheckedIn
-                        ? 'bg-rose-600 hover:bg-rose-700'
-                        : 'bg-[#086938] hover:bg-[#064e29] ring-1 ring-[#82C326]'
-                    }`}
-                  >
-                    <Flame className="h-4 w-4 text-[#82C326]" />
-                    <span>{isCheckedIn ? 'Punch Check-Out' : 'One-Tap Punch In'}</span>
-                  </button>
+                    <button
+                      onClick={() => handlePunchMember(selectedMember)}
+                      disabled={isProcessing}
+                      className={`flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black text-white shadow-lg transition-all active:scale-95 cursor-pointer ${
+                        isCheckedIn
+                          ? 'bg-rose-600 hover:bg-rose-700'
+                          : 'bg-[#086938] hover:bg-[#064e29] ring-1 ring-[#82C326]'
+                      }`}
+                    >
+                      <Flame className="h-4 w-4 text-[#82C326]" />
+                      <span>{isCheckedIn ? 'Scan Clock-Out' : 'Scan Clock-In'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="mt-4 rounded-2xl bg-white/5 border border-white/10 p-4 text-center text-xs text-slate-300">
+                  No clients onboarded yet. Staff can clock in/out using their Staff Code or PIN below, or select a Staff Badge on the right.
+                </div>
+              )}
             </div>
 
             {/* Unified Client & Staff PIN / ID / QR Token Input */}
@@ -378,7 +407,7 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
                       type="text"
                       value={inputCode}
                       onChange={e => setInputCode(e.target.value)}
-                      placeholder="Enter THF10023, THS-104, 4829, 1040, or paste QR token..."
+                      placeholder="Enter Client/Staff ID, 4-digit PIN, or paste encrypted QR token..."
                       className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-2.5 pl-10 pr-4 text-xs font-bold text-slate-900 dark:text-white focus:border-[#086938] focus:outline-none focus:ring-2 focus:ring-[#82C326]/30"
                     />
                   </div>
@@ -440,11 +469,16 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
-                          <img src={m.profilePhoto} alt={m.fullName} className="h-8 w-8 rounded-full object-cover" />
+                          <UserAvatar
+                            src={m.profilePhoto}
+                            name={m.fullName}
+                            className="h-8 w-8 rounded-full"
+                            textClassName="text-[11px]"
+                          />
                           <div>
                             <p className="text-xs font-extrabold text-slate-900 dark:text-white">{m.fullName}</p>
                             <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                              {m.memberNumber} • PIN {m.pin || '4829'}
+                              {m.memberNumber}{m.pin ? ` • PIN ${m.pin}` : ''}
                             </p>
                           </div>
                         </div>
@@ -472,7 +506,7 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
                       <div className="min-w-0">
                         <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{u.name}</p>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                          {u.staffCode || 'THS-100'} • PIN {u.pin || '1000'} • {u.role.replace('_', ' ')}
+                          {u.staffCode || 'Staff'}{u.pin ? ` • PIN ${u.pin}` : ''} • {u.role.replace('_', ' ')}
                         </p>
                       </div>
                       <span
@@ -550,9 +584,22 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
           className="flex items-center gap-2 rounded-2xl bg-[#086938] hover:bg-[#06502a] text-white px-4 py-2.5 text-xs font-black shadow-xl shadow-emerald-950/40 border border-[#82C326]/60 active:scale-95 transition-all cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4 text-[#82C326]" />
-          <span>← Back</span>
+          <span>{isAuthenticated ? '← Back' : '← Back to QR Page'}</span>
         </button>
       </div>
+
+      {/* Celebratory Clock-In / Clock-Out Confirmation Pop-Up that returns to QR Code Front Page */}
+      <ClockConfirmationModal
+        isOpen={!!clockPopup}
+        action={clockPopup?.action || 'clock-in'}
+        entityType={clockPopup?.entityType || 'client'}
+        name={clockPopup?.name || ''}
+        code={clockPopup?.code}
+        message={clockPopup?.message}
+        countdownSeconds={4}
+        onDone={handlePopupComplete}
+        onGoToLogin={handleGoToLogin}
+      />
     </div>
   );
 };

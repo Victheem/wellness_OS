@@ -1,6 +1,7 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { TakeHealthLogo } from '../common/TakeHealthLogo';
+import { UserAvatar } from '../common/UserAvatar';
 import { ROLE_DEFAULT_PAGES } from '../../data/seedData';
 import {
   LayoutDashboard,
@@ -15,8 +16,6 @@ import {
   Bell,
   Settings,
   Briefcase,
-  Smartphone,
-  ChevronDown,
   ShieldCheck,
   QrCode,
   CheckCircle2,
@@ -28,20 +27,16 @@ import {
   Moon
 } from 'lucide-react';
 
-interface SidebarProps {
-  onOpenRoleSwitcher?: () => void;
-}
-
-export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
+export const Sidebar: React.FC = () => {
   const {
     currentUser,
     activeView,
     setActiveView,
     hasPageAccess,
+    logout,
     notifications,
     setIsCheckInOutModalOpen,
     setIsStaffQrModalOpen,
-    setIsMobileAppSimulatorOpen,
     isMobileNavOpen,
     setIsMobileNavOpen,
     isDarkMode,
@@ -51,11 +46,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
   const unreadNotifs = notifications.filter(n => !n.read).length;
   const role = currentUser.role;
 
-  // Master catalog of all sidebar views so Super Admin page assignment dynamically adds/removes links
   const masterNavCatalog: {
     id: string;
     label: string;
-    icon: any;
+    icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -80,7 +74,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
     { id: 'settings', label: 'Settings & Access', icon: Settings }
   ];
 
-  // Determine nav items strictly governed by Super Admin page assignments
   const getNavItems = () => {
     if (role === 'super_admin') {
       return [
@@ -103,16 +96,29 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
     }
 
     const assigned = currentUser.assignedPages ?? ROLE_DEFAULT_PAGES[role] ?? [];
-    const filtered = masterNavCatalog.filter(item => {
-      if (item.id === 'notifications') return true;
-      return assigned.includes(item.id) && hasPageAccess(item.id);
-    });
-    return filtered;
+    const clientLabelOverrides: Record<string, string> = {
+      'client-portal': 'My Dashboard',
+      trainers: 'My Coach',
+      workouts: 'My Workouts',
+      attendance: 'My Attendance',
+      memberships: 'My Membership',
+      'qr-checkin': 'QR Check-In Station'
+    };
+    return masterNavCatalog
+      .filter(item => {
+        if (item.id === 'notifications') return true;
+        return assigned.includes(item.id) && hasPageAccess(item.id);
+      })
+      .map(item =>
+        role === 'member' && clientLabelOverrides[item.id]
+          ? { ...item, label: clientLabelOverrides[item.id] }
+          : item
+      );
   };
 
   const navItems = getNavItems();
 
-  const handleNavClick = (item: any) => {
+  const handleNavClick = (item: { id: string; isAction?: boolean }) => {
     if (item.isAction) {
       setIsCheckInOutModalOpen(true);
     } else {
@@ -137,7 +143,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
 
   return (
     <>
-      {/* Mobile Backdrop */}
       {isMobileNavOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
@@ -145,7 +150,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
         />
       )}
 
-      {/* Main Sidebar Container */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col justify-between bg-[#0B2A20] text-slate-200 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
           isMobileNavOpen ? 'translate-x-0' : '-translate-x-full'
@@ -157,7 +161,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
             <TakeHealthLogo variant="light" size="md" showSlogan={true} />
           </div>
           <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-medium text-emerald-400/90">
-            <span className="inline-block h-2 w-2 rounded-full bg-[#8CE024] animate-pulse"></span>
+            <span className="inline-block h-2 w-2 rounded-full bg-[#8CE024]"></span>
             <span>FitDesk Operating System</span>
           </div>
         </div>
@@ -200,7 +204,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
             );
           })}
 
-          {/* Staff QR Clock-In Pass + Front Gate + Mobile App View */}
+          {/* Staff QR Clock-In Pass + Front Gate */}
           <div className="pt-3 space-y-2">
             {role !== 'member' && (
               <button
@@ -229,38 +233,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
                 Kiosk
               </span>
             </button>
-
-            <button
-              onClick={() => setIsMobileAppSimulatorOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl border border-emerald-700/40 bg-emerald-950/40 px-3.5 py-2 text-xs font-medium text-emerald-300 hover:border-emerald-500 hover:bg-emerald-900/40 transition-all cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <Smartphone className="h-4 w-4 text-[#8CE024]" />
-                <span>Mobile App View</span>
-              </div>
-              <span className="rounded bg-[#8CE024]/20 px-1.5 py-0.5 text-[10px] text-[#8CE024] font-semibold">
-                Preview
-              </span>
-            </button>
           </div>
         </div>
 
-        {/* Bottom: Current User Profile Pill with Role Switcher */}
+        {/* Bottom: Current User Profile */}
         <div className="border-t border-emerald-900/40 p-3">
-          <div
-            onClick={onOpenRoleSwitcher}
-            className="flex cursor-pointer items-center justify-between rounded-xl bg-emerald-950/60 p-2.5 transition-colors hover:bg-emerald-900/50"
-            title="Click to switch role preview"
-          >
+          <div className="flex items-center justify-between rounded-xl bg-emerald-950/60 p-2.5">
             <div className="flex items-center gap-3 min-w-0">
               <div className="relative">
-                <img
-                  src={
-                    currentUser.avatarUrl ||
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=128&q=80'
-                  }
-                  alt={currentUser.name}
-                  className="h-9 w-9 rounded-full object-cover ring-2 ring-emerald-500/50"
+                <UserAvatar
+                  name={currentUser.name}
+                  src={currentUser.avatarUrl}
+                  sizeClass="h-9 w-9 text-xs"
+                  className="ring-2 ring-emerald-500/50"
                 />
                 <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-[#8CE024] ring-2 ring-[#0B2A20]" />
               </div>
@@ -274,7 +259,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
                 </div>
               </div>
             </div>
-            <ChevronDown className="h-4 w-4 text-emerald-400 shrink-0" />
           </div>
 
           <div className="mt-2 flex items-center justify-between px-1 text-[11px] text-slate-400">
@@ -287,18 +271,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoleSwitcher }) => {
               <span>{isDarkMode ? 'Light' : 'Dark'}</span>
             </button>
             <button
-              onClick={() => setActiveView('login')}
+              onClick={() => void logout()}
               className="flex items-center gap-1 text-slate-400 hover:text-rose-300 transition-colors cursor-pointer"
-              title="Sign Out to Login Page"
+              title="Sign Out"
             >
               <LogOut className="h-3 w-3" />
               <span>Sign Out</span>
-            </button>
-            <button
-              onClick={onOpenRoleSwitcher}
-              className="text-[#8CE024] font-semibold hover:underline cursor-pointer"
-            >
-              Switch Role
             </button>
           </div>
         </div>

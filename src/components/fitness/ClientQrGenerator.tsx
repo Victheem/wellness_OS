@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Member } from '../../types';
 import { TakeHealthLogo } from '../common/TakeHealthLogo';
+import { UserAvatar } from '../common/UserAvatar';
 import {
   generateEncryptedToken,
   generateQrSvgString,
@@ -58,7 +59,7 @@ export const ClientQrGenerator: React.FC<ClientQrGeneratorProps> = ({
 
   // Selected client for generating QR
   const [selectedMemberId, setSelectedMemberId] = useState<string>(
-    initialMemberId || members[0]?.id || 'mem-victor'
+    initialMemberId || members[0]?.id || ''
   );
 
   const selectedMember =
@@ -82,7 +83,9 @@ export const ClientQrGenerator: React.FC<ClientQrGeneratorProps> = ({
   } | null>(null);
 
   // Check authorization for current user viewing this client
-  const auth = checkQrAuthorization(currentUser, selectedMember);
+  const auth = selectedMember
+    ? checkQrAuthorization(currentUser, selectedMember)
+    : { authorized: false, clearanceLevel: 'Restricted', reason: 'No registered client available yet.' };
 
   // Refresh token generation
   const refreshSecurityToken = async () => {
@@ -158,8 +161,8 @@ export const ClientQrGenerator: React.FC<ClientQrGeneratorProps> = ({
     window.print();
   };
 
-  // Test scan verification simulation
-  const handleTestScan = () => {
+  // Direct front desk token verification and punch
+  const handleVerifyAndPunch = () => {
     if (!tokenString) return;
 
     const verification = verifyAndDecryptToken(tokenString);
@@ -197,6 +200,20 @@ export const ClientQrGenerator: React.FC<ClientQrGeneratorProps> = ({
       });
     }
   };
+
+  if (!selectedMember) {
+    return (
+      <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-2">
+        <QrCode className="h-10 w-10 text-slate-400 mx-auto" />
+        <h3 className="text-base font-black text-slate-900 dark:text-white">
+          No Registered Clients Yet
+        </h3>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Onboard a client first to generate their encrypted QR check-in pass and 4-digit PIN.
+        </p>
+      </div>
+    );
+  }
 
   const isCheckedIn = selectedMember.isCurrentlyCheckedIn;
 
@@ -330,10 +347,11 @@ export const ClientQrGenerator: React.FC<ClientQrGeneratorProps> = ({
 
             {/* Member Profile Avatar & Name */}
             <div className="relative mt-3 flex items-center gap-3">
-              <img
+              <UserAvatar
                 src={selectedMember.profilePhoto}
-                alt={selectedMember.fullName}
-                className="h-11 w-11 rounded-full object-cover ring-2 ring-[#8CE024]"
+                name={selectedMember.fullName}
+                className="h-11 w-11 rounded-full ring-2 ring-[#8CE024]"
+                textClassName="text-sm"
               />
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-black truncate">{selectedMember.fullName}</h3>
@@ -391,7 +409,7 @@ export const ClientQrGenerator: React.FC<ClientQrGeneratorProps> = ({
               <span className="font-mono truncate max-w-[170px]">
                 {payload ? `SIG: ${payload.fingerprint}` : 'SEC-AUTHENTICATED'}
               </span>
-              <span>Valid 28 May 2025</span>
+              <span>Valid thru {selectedMember.nextRenewalDate}</span>
             </div>
           </div>
 
@@ -516,24 +534,24 @@ export const ClientQrGenerator: React.FC<ClientQrGeneratorProps> = ({
             </p>
           </div>
 
-          {/* Card 3: Interactive Scanner Simulation & Decryption Test */}
+          {/* Card 3: Direct Front Desk QR Verification & Punch */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Front Desk Scanner Simulation
+                  Direct Front Desk QR Verification &amp; Punch
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Simulate scanning this QR code right now to test decryption, punch validity & real-time attendance logging.
+                  Verify this encrypted QR token right now and log real-time clock-in or clock-out attendance to Cloud Firestore.
                 </p>
               </div>
 
               <button
-                onClick={handleTestScan}
-                className="flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-800 px-4 py-2 text-xs font-bold text-white hover:bg-black dark:hover:bg-slate-700 transition-all shadow-xs"
+                onClick={handleVerifyAndPunch}
+                className="flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-slate-800 px-4 py-2 text-xs font-bold text-white hover:bg-black dark:hover:bg-slate-700 transition-all shadow-xs cursor-pointer"
               >
                 <QrCode className="h-4 w-4 text-[#8CE024]" />
-                <span>Simulate Scan & Punch</span>
+                <span>Verify &amp; Punch Now</span>
               </button>
             </div>
 

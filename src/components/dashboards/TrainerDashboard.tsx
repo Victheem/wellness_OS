@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Member } from '../../types';
+import { computeLiveMemberStats, getLocalDateStr } from '../../utils/attendanceUtils';
+import {
+  ClientOnboardingAssessmentForm,
+  ClientOnboardingSubmission
+} from '../fitness/ClientOnboardingAssessmentForm';
+import { UserAvatar } from '../common/UserAvatar';
 import {
   ChevronRight,
   UserPlus,
@@ -19,49 +25,37 @@ export const TrainerDashboard: React.FC = () => {
     members,
     plans,
     reports,
+    attendance,
+    workouts,
+    cycles,
+    metrics,
     registerMember,
+    addWorkoutSession,
     submitDepartmentReport,
     setSelectedMemberId,
     setActiveView,
-    setIsStaffQrModalOpen,
-    switchRole
+    setIsStaffQrModalOpen
   } = useApp();
 
   const trainerClients = members.filter(
     m =>
-      m.trainerName?.toLowerCase().includes(currentUser.name.split(' ')[0].toLowerCase()) ||
       m.trainerId === currentUser.id ||
-      m.trainerId?.includes('trainer')
+      (m.trainerName && m.trainerName.toLowerCase() === currentUser.name.toLowerCase()) ||
+      currentUser.role === 'super_admin'
   );
 
-  // Add Client Modal State (auto-creates Client Portal + QR + PIN)
+  // Add Client Modal State (auto-creates Client Portal + QR + PIN + 12-Section Fitness Assessment)
   const [showAddClientModal, setShowAddClientModal] = useState(false);
-  const [newClientForm, setNewClientForm] = useState({
-    fullName: '',
-    email: '',
-    phone: '+234 803 000 0000',
-    gender: 'Male' as 'Male' | 'Female' | 'Other',
-    planId: plans[1]?.id || plans[0]?.id || 'plan-standard',
-    fitnessGoal: 'Lean Muscle & Core Conditioning',
-    height: '5ft 11in',
-    currentWeight: 78,
-    targetWeight: 72,
-    bodyFat: 18.2,
-    muscleMass: 36.8,
-    bmi: 23.8,
-    restingHeartRate: 64,
-    pin: String(Math.floor(1000 + Math.random() * 8999))
-  });
   const [createdClient, setCreatedClient] = useState<Member | null>(null);
 
   // Upload Report to Super Admin Modal State
   const [showUploadReportModal, setShowUploadReportModal] = useState(false);
   const [reportForm, setReportForm] = useState({
     reportType: 'Weekly' as 'Daily' | 'Weekly' | 'Monthly',
-    period: 'Week 20, May 2025',
+    period: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
     highlights: '',
     challenges: '',
-    attendanceOrUsageSummary: '94% scheduled PT client completion across 24 active slots',
+    attendanceOrUsageSummary: '',
     attachmentName: '',
     attachmentSize: ''
   });
@@ -73,30 +67,39 @@ export const TrainerDashboard: React.FC = () => {
   const [sessionNotes, setSessionNotes] = useState('');
   const [sessionSavedMsg, setSessionSavedMsg] = useState<string | null>(null);
 
-  const scheduleToday = [
-    { time: '08:00 AM', name: 'Victor Dan', workout: 'Upper Body Strength', status: 'Completed', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=128&q=80' },
-    { time: '09:30 AM', name: 'Sarah John', workout: 'Weight Loss & Cardio Circuit', status: 'Completed', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=128&q=80' },
-    { time: '11:00 AM', name: 'Michael Okafor', workout: 'Hypertrophy & Mobility', status: 'Upcoming', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=128&q=80' },
-    { time: '02:00 PM', name: 'Esther Bassey', workout: 'Core & Glute Activation', status: 'Upcoming', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=128&q=80' },
-    { time: '04:30 PM', name: 'Jane Eze', workout: 'Functional Resistance Split', status: 'Upcoming', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=128&q=80' },
-    { time: '06:00 PM', name: 'David Mark', workout: 'Mobility & Rehab Recovery', status: 'Upcoming', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=128&q=80' }
-  ];
+  const todayStr = getLocalDateStr();
+  const todayLabel = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
 
-  const handleCreateClient = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newClientForm.fullName.trim() || !newClientForm.email.trim()) return;
+  const trainerWorkoutsToday = workouts.filter(
+    w =>
+      w.date === todayStr &&
+      (w.trainerName.toLowerCase() === currentUser.name.toLowerCase() ||
+        trainerClients.some(c => c.id === w.memberId))
+  );
+
+  const liveAttendanceAvg =
+    trainerClients.length > 0
+      ? Math.round(
+          trainerClients.reduce(
+            (sum, c) => sum + computeLiveMemberStats(c, attendance, cycles, metrics).attendanceRatePercent,
+            0
+          ) / trainerClients.length
+        )
+      : 0;
+
+  const handleOnboardingSubmit = ({ memberData }: ClientOnboardingSubmission) => {
     const member = registerMember({
-      ...newClientForm,
+      ...memberData,
       trainerId: currentUser.id,
-      trainerName: currentUser.name
+      trainerName: memberData.trainerName || currentUser.name
     });
     setCreatedClient(member);
-    setNewClientForm(prev => ({
-      ...prev,
-      fullName: '',
-      email: '',
-      pin: String(Math.floor(1000 + Math.random() * 8999))
-    }));
+    if (!sessionClientId) setSessionClientId(member.id);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -124,11 +127,21 @@ export const TrainerDashboard: React.FC = () => {
       attendanceOrUsageSummary: reportForm.attendanceOrUsageSummary,
       metrics: [
         { label: 'Active PT Clients', value: String(trainerClients.length) },
-        { label: 'Sessions Completed', value: '38' },
-        { label: 'Avg Attendance', value: '89%' }
+        {
+          label: 'Sessions Completed',
+          value: String(
+            workouts.filter(
+              w =>
+                w.completed &&
+                (w.trainerName.toLowerCase() === currentUser.name.toLowerCase() ||
+                  trainerClients.some(c => c.id === w.memberId))
+            ).length
+          )
+        },
+        { label: 'Avg Attendance', value: `${liveAttendanceAvg}%` }
       ],
-      attachmentName: reportForm.attachmentName || 'coach-progress-report.pdf',
-      attachmentSize: reportForm.attachmentSize || '248 KB',
+      attachmentName: reportForm.attachmentName || undefined,
+      attachmentSize: reportForm.attachmentSize || undefined,
       recipientRole: 'super_admin'
     });
     setShowUploadReportModal(false);
@@ -138,8 +151,30 @@ export const TrainerDashboard: React.FC = () => {
   };
 
   const handleSaveSession = () => {
-    const c = members.find(m => m.id === sessionClientId);
-    setSessionSavedMsg(`Saved "${sessionSplit}" workout record for ${c?.fullName || 'Client'}.`);
+    const resolvedClientId = sessionClientId || trainerClients[0]?.id;
+    const c = members.find(m => m.id === resolvedClientId);
+    if (!c) return;
+    addWorkoutSession({
+      title: sessionSplit.trim() || 'Personal Training Session',
+      date: todayStr,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      memberId: c.id,
+      memberName: c.fullName,
+      trainerName: currentUser.name,
+      type: c.fitnessGoal || 'Personal Training',
+      durationMinutes: 60,
+      exercises: [
+        {
+          name: sessionSplit.trim() || 'Guided Conditioning Block',
+          sets: 4,
+          reps: '10–12',
+          weight: 'Progressive'
+        }
+      ],
+      completed: true,
+      notes: sessionNotes.trim() || undefined
+    });
+    setSessionSavedMsg(`Saved "${sessionSplit}" workout record for ${c.fullName}.`);
     setSessionNotes('');
     setTimeout(() => setSessionSavedMsg(null), 4000);
   };
@@ -208,8 +243,10 @@ export const TrainerDashboard: React.FC = () => {
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <span className="text-xs font-bold text-slate-400">Today's Sessions</span>
-          <p className="text-3xl font-black text-indigo-600 dark:text-indigo-400 mt-1">6</p>
-          <p className="text-[11px] font-medium text-slate-400 mt-1">2 completed, 4 upcoming</p>
+          <p className="text-3xl font-black text-indigo-600 dark:text-indigo-400 mt-1">{trainerWorkoutsToday.length}</p>
+          <p className="text-[11px] font-medium text-slate-400 mt-1">
+            {trainerWorkoutsToday.filter(w => w.completed).length} completed, {trainerWorkoutsToday.filter(w => !w.completed).length} upcoming
+          </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs">
@@ -220,8 +257,8 @@ export const TrainerDashboard: React.FC = () => {
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <span className="text-xs font-bold text-slate-400">Average Attendance</span>
-          <p className="text-3xl font-black text-[#15803D] dark:text-[#82C326] mt-1">87%</p>
-          <p className="text-[11px] font-bold text-[#15803D] dark:text-[#82C326] mt-1">Above gym benchmark</p>
+          <p className="text-3xl font-black text-[#15803D] dark:text-[#82C326] mt-1">{liveAttendanceAvg}%</p>
+          <p className="text-[11px] font-bold text-[#15803D] dark:text-[#82C326] mt-1">Live client check-in rate</p>
         </div>
       </div>
 
@@ -232,39 +269,49 @@ export const TrainerDashboard: React.FC = () => {
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
               Today's Personal Training Schedule
             </h3>
-            <span className="text-xs font-semibold text-slate-400">Sunday, 18 May 2025</span>
+            <span className="text-xs font-semibold text-slate-400">{todayLabel}</span>
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {scheduleToday.map((sess, idx) => (
-              <div key={idx} className="flex items-center justify-between py-3">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs font-bold text-slate-400 w-16">
-                    {sess.time}
-                  </span>
-                  <img
-                    src={sess.avatar}
-                    alt={sess.name}
-                    className="h-9 w-9 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700"
-                  />
-                  <div>
-                    <p className="text-xs font-extrabold text-slate-900 dark:text-white">{sess.name}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{sess.workout}</p>
+          {trainerWorkoutsToday.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 p-8 text-center text-xs text-slate-400">
+              No personal training sessions logged today yet. Use the Session Logger on the right or enroll a client to start tracking sessions.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {trainerWorkoutsToday.map(sess => {
+                const clientMatch = members.find(m => m.id === sess.memberId);
+                return (
+                  <div key={sess.id} className="flex items-center justify-between py-3">
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-xs font-bold text-slate-400 w-16">
+                        {sess.time}
+                      </span>
+                      <UserAvatar
+                        src={clientMatch?.profilePhoto}
+                        name={sess.memberName}
+                        className="h-9 w-9 rounded-full ring-1 ring-slate-200 dark:ring-slate-700"
+                        textClassName="text-xs"
+                      />
+                      <div>
+                        <p className="text-xs font-extrabold text-slate-900 dark:text-white">{sess.memberName}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{sess.title}</p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        sess.completed
+                          ? 'bg-emerald-100 dark:bg-emerald-950 text-[#15803D] dark:text-[#82C326]'
+                          : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      {sess.completed ? 'Completed' : 'Upcoming'}
+                    </span>
                   </div>
-                </div>
-
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                    sess.status === 'Completed'
-                      ? 'bg-emerald-100 dark:bg-emerald-950 text-[#15803D] dark:text-[#82C326]'
-                      : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
-                  }`}
-                >
-                  {sess.status}
-                </span>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Quick Workout Logger */}
@@ -354,10 +401,11 @@ export const TrainerDashboard: React.FC = () => {
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <img
+                  <UserAvatar
                     src={c.profilePhoto}
-                    alt={c.fullName}
-                    className="h-12 w-12 rounded-xl object-cover ring-2 ring-emerald-500/20"
+                    name={c.fullName}
+                    className="h-12 w-12 rounded-xl ring-2 ring-emerald-500/20"
+                    textClassName="text-sm"
                   />
                   <div className="min-w-0">
                     <h4 className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{c.fullName}</h4>
@@ -378,7 +426,9 @@ export const TrainerDashboard: React.FC = () => {
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 font-bold uppercase">Body Fat</span>
-                  <p className="font-extrabold text-slate-800 dark:text-slate-200">{c.bodyFat ?? 18.5}%</p>
+                  <p className="font-extrabold text-slate-800 dark:text-slate-200">
+                    {c.bodyFat !== undefined ? `${c.bodyFat}%` : '—'}
+                  </p>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 font-bold uppercase">Attend.</span>
@@ -395,17 +445,17 @@ export const TrainerDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Add Client & Auto-Create Portal Modal */}
+      {/* Add Client & Auto-Create Portal Modal (Includes Complete 12-Section TakeHealth Fitness Test & Assessment Form) */}
       {showAddClientModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs">
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
+          <div className="w-full max-w-5xl max-h-[94vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  Add Client & Provision Account Portal
+                  Client Onboarding — Fitness Test &amp; Assessment Form
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Creates client profile, body composition record, personalised QR + PIN, and active Client Portal login
+                  Captures the full 12-section TakeHealth baseline assessment and auto-provisions Client Portal, personalised QR &amp; PIN
                 </p>
               </div>
               <button
@@ -421,19 +471,28 @@ export const TrainerDashboard: React.FC = () => {
                 <div className="rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 p-5 space-y-3">
                   <div className="flex items-center gap-2 text-[#086938] dark:text-[#82C326] font-black text-sm">
                     <CheckCircle2 className="h-5 w-5" />
-                    <span>Client Account Portal & Personalised QR Created!</span>
+                    <span>Client Onboarded, Assessment Saved &amp; Personalised QR Created!</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div className="rounded-xl bg-white dark:bg-slate-900 p-3 border border-emerald-200 dark:border-emerald-800">
-                      <span className="text-[10px] uppercase text-slate-400 font-bold">Client Name & ID</span>
+                      <span className="text-[10px] uppercase text-slate-400 font-bold">Client Name &amp; ID</span>
                       <p className="font-black text-slate-900 dark:text-white mt-0.5">{createdClient.fullName}</p>
                       <p className="font-mono text-[#086938] dark:text-[#82C326] font-bold">{createdClient.memberNumber}</p>
                     </div>
                     <div className="rounded-xl bg-white dark:bg-slate-900 p-3 border border-emerald-200 dark:border-emerald-800">
-                      <span className="text-[10px] uppercase text-slate-400 font-bold">Portal Email & Clock PIN</span>
+                      <span className="text-[10px] uppercase text-slate-400 font-bold">Portal Email &amp; Clock PIN</span>
                       <p className="font-bold text-slate-800 dark:text-slate-200 mt-0.5 truncate">{createdClient.email}</p>
                       <p className="font-mono text-amber-600 dark:text-amber-400 font-black flex items-center gap-1 mt-0.5">
                         <KeyRound className="h-3.5 w-3.5" /> PIN: {createdClient.pin}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white dark:bg-slate-900 p-3 border border-emerald-200 dark:border-emerald-800">
+                      <span className="text-[10px] uppercase text-slate-400 font-bold">Assessment Record</span>
+                      <p className="font-mono font-black text-slate-900 dark:text-white mt-0.5">
+                        {createdClient.fitnessAssessment?.assessmentId || 'Baseline Saved'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Retest: {createdClient.fitnessAssessment?.summary.retestDate || '8–12 wks'}
                       </p>
                     </div>
                   </div>
@@ -448,183 +507,30 @@ export const TrainerDashboard: React.FC = () => {
                     }}
                     className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
                   >
-                    View Client Profile
+                    View Client Profile &amp; Assessment
                   </button>
                   <button
                     onClick={() => {
                       setShowAddClientModal(false);
                       setSelectedMemberId(createdClient.id);
-                      switchRole('member');
-                      setActiveView('client-portal');
+                      setActiveView('qr-checkin');
                     }}
                     className="rounded-xl bg-[#086938] px-4 py-2 text-xs font-black text-white cursor-pointer"
                   >
-                    Open Created Client Portal →
+                    Open QR Check-In Station →
                   </button>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleCreateClient} className="space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={newClientForm.fullName}
-                      onChange={e => setNewClientForm({ ...newClientForm, fullName: e.target.value })}
-                      placeholder="e.g. Chinedu Okonkwo"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email Address (Client Login)</label>
-                    <input
-                      type="email"
-                      required
-                      value={newClientForm.email}
-                      onChange={e => setNewClientForm({ ...newClientForm, email: e.target.value })}
-                      placeholder="chinedu@client.takehealth.ng"
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Phone</label>
-                    <input
-                      type="text"
-                      value={newClientForm.phone}
-                      onChange={e => setNewClientForm({ ...newClientForm, phone: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Membership Plan</label>
-                    <select
-                      value={newClientForm.planId}
-                      onChange={e => setNewClientForm({ ...newClientForm, planId: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
-                    >
-                      {plans.map(p => (
-                        <option key={p.id} value={p.id}>{p.name} (₦{p.price.toLocaleString()})</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Journey & Fitness Goal</label>
-                  <input
-                    type="text"
-                    value={newClientForm.fitnessGoal}
-                    onChange={e => setNewClientForm({ ...newClientForm, fitnessGoal: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                {/* Body Composition Inputs */}
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 space-y-3">
-                  <p className="text-[11px] font-black uppercase tracking-wider text-[#086938] dark:text-[#82C326]">
-                    Initial Body Composition & QR Clock PIN
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-1">Height</label>
-                      <input
-                        type="text"
-                        value={newClientForm.height}
-                        onChange={e => setNewClientForm({ ...newClientForm, height: e.target.value })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-1">Current Wt (kg)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={newClientForm.currentWeight}
-                        onChange={e => setNewClientForm({ ...newClientForm, currentWeight: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-1">Target Wt (kg)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={newClientForm.targetWeight}
-                        onChange={e => setNewClientForm({ ...newClientForm, targetWeight: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-1">Body Fat (%)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={newClientForm.bodyFat}
-                        onChange={e => setNewClientForm({ ...newClientForm, bodyFat: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-1">Muscle Mass (kg)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={newClientForm.muscleMass}
-                        onChange={e => setNewClientForm({ ...newClientForm, muscleMass: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-1">BMI</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={newClientForm.bmi}
-                        onChange={e => setNewClientForm({ ...newClientForm, bmi: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-1">Resting HR (bpm)</label>
-                      <input
-                        type="number"
-                        value={newClientForm.restingHeartRate}
-                        onChange={e => setNewClientForm({ ...newClientForm, restingHeartRate: Number(e.target.value) })}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-emerald-700 dark:text-[#82C326] mb-1">4-Digit Clock PIN</label>
-                      <input
-                        type="text"
-                        maxLength={4}
-                        required
-                        value={newClientForm.pin}
-                        onChange={e => setNewClientForm({ ...newClientForm, pin: e.target.value.replace(/\D/g, '') })}
-                        className="w-full rounded-lg border-2 border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono font-black text-[#086938] dark:text-[#82C326]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddClientModal(false)}
-                    className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 font-bold text-slate-600 dark:text-slate-300"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[#086938] hover:bg-[#064e29] px-5 py-2 font-black text-white cursor-pointer"
-                  >
-                    Create Client Portal & QR Pass
-                  </button>
-                </div>
-              </form>
+              <ClientOnboardingAssessmentForm
+                plans={plans}
+                assessorName={currentUser.name}
+                assessorId={currentUser.id}
+                existingMemberCount={members.length}
+                submitLabel="Create Client Portal, Save Assessment & QR Pass"
+                onCancel={() => setShowAddClientModal(false)}
+                onSubmit={handleOnboardingSubmit}
+              />
             )}
           </div>
         </div>

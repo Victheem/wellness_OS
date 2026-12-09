@@ -2,14 +2,12 @@ import React, { useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
-import { RoleSwitcherModal } from './components/common/RoleSwitcherModal';
 import { NotificationDrawer } from './components/common/NotificationDrawer';
-import { MobileAppSimulator } from './components/common/MobileAppSimulator';
 import { QuickActionModal } from './components/common/QuickActionModal';
 import { CheckInOutStation } from './components/fitness/CheckInOutStation';
 import { StaffQrPassModal } from './components/fitness/StaffQrPassModal';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 
-import { Role } from './types';
 import { OnboardingPage } from './components/onboarding/OnboardingPage';
 import { LoginPage } from './components/auth/LoginPage';
 
@@ -19,6 +17,8 @@ import { ClientDashboard } from './components/dashboards/ClientDashboard';
 import { TrainerDashboard } from './components/dashboards/TrainerDashboard';
 import { ReceptionistDashboard } from './components/dashboards/ReceptionistDashboard';
 import { QrCheckInView } from './components/fitness/QrCheckInView';
+import { ClientCoachProfileView } from './components/fitness/ClientCoachProfileView';
+import { ClientWorkoutsView } from './components/fitness/ClientWorkoutsView';
 import { MembersView } from './components/fitness/MembersView';
 import { MemberProfileView } from './components/fitness/MemberProfileView';
 import { MembershipPlansView } from './components/fitness/MembershipPlansView';
@@ -46,6 +46,8 @@ import {
 const MainAppContent: React.FC = () => {
   const {
     currentUser,
+    isAuthenticated,
+    authLoading,
     activeView,
     setActiveView,
     hasPageAccess,
@@ -56,58 +58,57 @@ const MainAppContent: React.FC = () => {
     isCheckInOutModalOpen,
     setIsCheckInOutModalOpen,
     isStaffQrModalOpen,
-    setIsStaffQrModalOpen,
-    isMobileAppSimulatorOpen,
-    setIsMobileAppSimulatorOpen
+    setIsStaffQrModalOpen
   } = useApp();
 
-  const [selectedLoginRole, setSelectedLoginRole] = useState<Role>('super_admin');
-  const [isRoleSwitcherOpen, setIsRoleSwitcherOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+
+  const getRoleHomeView = () => {
+    if (currentUser.role === 'member') return 'client-portal';
+    if (currentUser.role === 'trainer') return 'trainers';
+    if (currentUser.role === 'receptionist') return 'reception';
+    if (currentUser.role === 'finance_reviewer') return 'expenses';
+    if (currentUser.role === 'procurement_reviewer' || currentUser.role === 'facilities_reviewer') return 'requests';
+    if (currentUser.role === 'dept_lead') return 'departments';
+    if (currentUser.role === 'dept_staff') return 'deliverables';
+    return 'dashboard';
+  };
 
   // Full-screen Front QR Gate & Clock-In Page
   if (activeView === 'onboarding') {
     return (
       <OnboardingPage
-        onGoToLogin={(role) => {
-          if (role) setSelectedLoginRole(role);
-          setActiveView('login');
+        onGoToLogin={() => {
+          if (isAuthenticated) {
+            setActiveView(getRoleHomeView());
+          } else {
+            setActiveView('login');
+          }
         }}
         onEnterApp={() => {
-          setActiveView('dashboard');
+          setActiveView(isAuthenticated ? getRoleHomeView() : 'login');
         }}
       />
     );
   }
 
-  // Full-screen Login page with Name, Email, Role dropdown, Password
-  if (activeView === 'login') {
+  // Full-screen Google Sign-In Gateway
+  if (activeView === 'login' || (!isAuthenticated && activeView !== 'qr-checkin' && activeView !== 'checkin')) {
+    if (authLoading) {
+      return (
+        <div className="min-h-screen w-full flex items-center justify-center bg-[#F8FAFC] dark:bg-slate-950">
+          <div className="flex flex-col items-center gap-3 text-center">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#086938] border-t-transparent" />
+            <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              Connecting to TakeHealth Cloud...
+            </p>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <LoginPage
-        initialRole={selectedLoginRole}
-        onLoginSuccess={(role, landingView) => {
-          if (landingView) {
-            setActiveView(landingView);
-            return;
-          }
-          if (role === 'member') {
-            setActiveView('client-portal');
-          } else if (role === 'trainer') {
-            setActiveView('trainers');
-          } else if (role === 'receptionist') {
-            setActiveView('reception');
-          } else if (role === 'finance_reviewer') {
-            setActiveView('expenses');
-          } else if (role === 'procurement_reviewer' || role === 'facilities_reviewer') {
-            setActiveView('requests');
-          } else if (role === 'dept_lead') {
-            setActiveView('departments');
-          } else if (role === 'dept_staff') {
-            setActiveView('deliverables');
-          } else {
-            setActiveView('dashboard');
-          }
-        }}
         onBackToOnboarding={() => {
           setActiveView('onboarding');
         }}
@@ -115,20 +116,12 @@ const MainAppContent: React.FC = () => {
     );
   }
 
-  // Standalone full-screen QR Check-In Route if user came directly from Front Gate
+  // Standalone full-screen QR Check-In Route
   if (activeView === 'qr-checkin' || activeView === 'checkin') {
     return (
       <div className="min-h-screen w-full bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-4 sm:p-6">
         <QrCheckInView
-          onBack={() =>
-            setActiveView(
-              currentUser.role === 'member'
-                ? 'client-portal'
-                : currentUser.role === 'trainer'
-                ? 'trainers'
-                : 'onboarding'
-            )
-          }
+          onBack={() => setActiveView(isAuthenticated ? getRoleHomeView() : 'onboarding')}
         />
         <StaffQrPassModal
           isOpen={isStaffQrModalOpen}
@@ -165,9 +158,7 @@ const MainAppContent: React.FC = () => {
           </p>
           <div className="flex justify-center gap-3 pt-2">
             <button
-              onClick={() =>
-                setActiveView(currentUser.assignedPages?.[0] || 'onboarding')
-              }
+              onClick={() => setActiveView(getRoleHomeView())}
               className="rounded-xl bg-[#086938] px-5 py-2.5 text-xs font-black text-white cursor-pointer"
             >
               Return to Assigned Workspace
@@ -203,8 +194,10 @@ const MainAppContent: React.FC = () => {
         return <AttendanceCalendarView />;
 
       case 'workouts':
+        return currentUser.role === 'member' ? <ClientWorkoutsView /> : <TrainerDashboard />;
+
       case 'trainers':
-        return <TrainerDashboard />;
+        return currentUser.role === 'member' ? <ClientCoachProfileView /> : <TrainerDashboard />;
 
       case 'reception':
         return <ReceptionistDashboard />;
@@ -246,15 +239,12 @@ const MainAppContent: React.FC = () => {
   return (
     <div className="flex min-h-screen w-full bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
       {/* 1. Role-aware Dark Evergreen Sidebar */}
-      <Sidebar onOpenRoleSwitcher={() => setIsRoleSwitcherOpen(true)} />
+      <Sidebar />
 
       {/* 2. Main Content Canvas */}
       <div className="flex flex-1 min-w-0 flex-col overflow-hidden bg-[#F8FAFC] dark:bg-slate-950">
         {/* Top Header */}
-        <Header
-          onOpenRoleSwitcher={() => setIsRoleSwitcherOpen(true)}
-          onOpenNotifications={() => setIsNotificationsOpen(true)}
-        />
+        <Header onOpenNotifications={() => setIsNotificationsOpen(true)} />
 
         {/* Scrollable Full-Screen Viewport */}
         <main className="flex-1 w-full overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
@@ -277,7 +267,7 @@ const MainAppContent: React.FC = () => {
               </span>
               <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
                 <Zap className="h-4 w-4 text-amber-500" />
-                <span>Real-time Updates</span>
+                <span>Real-time Cloud Sync</span>
               </span>
               <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
                 <Lock className="h-4 w-4 text-blue-500" />
@@ -285,7 +275,7 @@ const MainAppContent: React.FC = () => {
               </span>
               <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
                 <Layers className="h-4 w-4 text-emerald-500" />
-                <span>InFit Integration Ready</span>
+                <span>AFit Health Sync Ready</span>
               </span>
               <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
                 <Smartphone className="h-4 w-4 text-indigo-400" />
@@ -301,20 +291,6 @@ const MainAppContent: React.FC = () => {
       </div>
 
       {/* Global Modals & Drawers */}
-      <RoleSwitcherModal
-        isOpen={isRoleSwitcherOpen}
-        onClose={() => setIsRoleSwitcherOpen(false)}
-        onGoToOnboarding={() => {
-          setIsRoleSwitcherOpen(false);
-          setActiveView('onboarding');
-        }}
-        onGoToLogin={(role) => {
-          setIsRoleSwitcherOpen(false);
-          if (role) setSelectedLoginRole(role);
-          setActiveView('login');
-        }}
-      />
-
       <NotificationDrawer
         isOpen={isNotificationsOpen}
         onClose={() => setIsNotificationsOpen(false)}
@@ -334,19 +310,16 @@ const MainAppContent: React.FC = () => {
         isOpen={isQuickActionModalOpen}
         onClose={() => setIsQuickActionModalOpen(false)}
       />
-
-      <MobileAppSimulator
-        isOpen={isMobileAppSimulatorOpen}
-        onClose={() => setIsMobileAppSimulatorOpen(false)}
-      />
     </div>
   );
 };
 
 export default function App() {
   return (
-    <AppProvider>
-      <MainAppContent />
-    </AppProvider>
+    <ErrorBoundary>
+      <AppProvider>
+        <MainAppContent />
+      </AppProvider>
+    </ErrorBoundary>
   );
 }

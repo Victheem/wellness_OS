@@ -30,7 +30,11 @@ export interface StaffClockRecord {
   date: string;
   clockInTime: string;
   clockOutTime?: string;
+  clockInTimestamp?: number;
+  clockOutTimestamp?: number;
+  durationSeconds?: number;
   durationMinutes?: number;
+  hoursLogged?: number;
   method: 'QR' | 'PIN';
 }
 
@@ -43,14 +47,43 @@ export interface UserProfile {
   departmentName?: string;
   avatarUrl?: string;
   phone?: string;
-  memberId?: string; // If role is member or staff also has member profile
+  memberId?: string; // If role is member
   assignedPages?: string[]; // Pages assigned by Super Admin in Settings
-  staffCode?: string; // e.g. THS-101
+  staffCode?: string; // e.g. THS-001
   pin?: string; // 4-digit clock-in/out PIN
   staffQrValue?: string;
   isCurrentlyClockedIn?: boolean;
   lastClockInTime?: string;
   lastClockOutTime?: string;
+  // Coach Bio Profile fields (populated by Super Admin when registering a coach)
+  coachTitle?: string;
+  experienceYears?: number;
+  bio?: string;
+  philosophy?: string;
+  certifications?: string[];
+  specialties?: string[];
+  studioLocation?: string;
+  availableHours?: string;
+  languages?: string[];
+  uid?: string;
+}
+
+export interface CoachProfile {
+  id: string;
+  name: string;
+  email?: string;
+  departmentName?: string;
+  avatarUrl?: string;
+  coachTitle?: string;
+  experienceYears?: number;
+  bio?: string;
+  philosophy?: string;
+  certifications?: string[];
+  specialties?: string[];
+  studioLocation?: string;
+  availableHours?: string;
+  languages?: string[];
+  isActive: boolean;
 }
 
 export interface Department {
@@ -85,7 +118,7 @@ export interface MembershipCycle {
   cycleNumber: number;
   planId: string;
   planName: string;
-  startDate: string; // ISO format or YYYY-MM-DD
+  startDate: string; // YYYY-MM-DD
   endDate: string;
   amountPaid: number;
   discount: number;
@@ -102,14 +135,14 @@ export interface MembershipCycle {
 
 export interface Member {
   id: string;
-  memberNumber: string; // THF10023
+  memberNumber: string; // e.g. THF10001
   fullName: string;
   email: string;
   phone: string;
   gender: 'Male' | 'Female' | 'Other';
   dob: string;
   bloodGroup: string;
-  height: string; // e.g. "6ft 1in"
+  height: string; // e.g. "5ft 10in" or "178 cm"
   currentWeight: number; // in kg
   targetWeight: number; // in kg
   bodyFat?: number; // %
@@ -131,9 +164,12 @@ export interface Member {
   trainerName?: string;
   joinedDate: string;
   nextRenewalDate: string;
+  totalCycleDays?: number;
   daysRemaining: number;
+  totalDaysPresent?: number;
+  totalHoursLogged?: number;
   workoutStreak: number;
-  monthlyAttendanceRate: number; // percentage e.g. 81
+  monthlyAttendanceRate: number; // percentage 0 - 100
   qrCodeValue: string;
   isCurrentlyCheckedIn: boolean;
   lastCheckInTime?: string;
@@ -141,6 +177,135 @@ export interface Member {
   activeSessionId?: string;
   fitnessGoal: string;
   allergies?: string;
+  nin?: string;
+  maritalStatus?: string;
+  fitnessAssessment?: FitnessAssessmentForm;
+  fitnessAssessments?: FitnessAssessmentForm[];
+}
+
+export type ParQAnswer = 'YES' | 'NO' | '';
+
+export interface FitnessAssessmentForm {
+  // 1) Client & Session Details
+  assessmentDate: string;
+  assessmentId: string; // e.g. TH-FT-001
+  clientName: string;
+  phoneWhatsapp: string;
+  dobAge: string;
+  gender: 'Male' | 'Female' | 'Other';
+  nin: string;
+  maritalStatus: string;
+  assessorCoach: string;
+  location: string;
+
+  // 2) Readiness & Medical Screening (PAR-Q)
+  parq: {
+    heartCondition: ParQAnswer;
+    chestPainDuringActivity: ParQAnswer;
+    chestPainAtRest: ParQAnswer;
+    dizzinessOrLossOfConsciousness: ParQAnswer;
+    boneOrJointProblem: ParQAnswer;
+    bpOrHeartMedication: ParQAnswer;
+    pregnantOrPostpartum: ParQAnswer;
+    otherMedicalReason: ParQAnswer;
+    yesDetails: string;
+  };
+
+  // 3) Goals & Training Background
+  goalsAndBackground: {
+    primaryGoals: string;
+    currentActivityLevel: string;
+    injuriesPain: string;
+  };
+
+  // 4) Vitals & Anthropometrics
+  vitals: {
+    restingBp: string;
+    restingHr: string;
+    heightCm: string;
+    weightKg: string;
+    bmi: string;
+    waistCm: string;
+    hipCm: string;
+    waistHipRatio: string;
+    spo2: string;
+    temperatureC: string;
+  };
+
+  // 5) Body Composition (InBody or equivalent)
+  bodyComposition: {
+    bodyFatPct: { result: string; notesTarget: string };
+    skeletalMuscleMass: { result: string; notesTarget: string };
+    visceralFatLevel: { result: string; notesTarget: string };
+    totalBodyWater: { result: string; notesTarget: string };
+  };
+
+  // 6) Posture, Mobility & Functional Movement Screen
+  movementScreen: {
+    postureCheck: { scoreResult: string; observations: string };
+    overheadSquat: { scoreResult: string; observations: string };
+    hingeHipFlexion: { scoreResult: string; observations: string };
+    lungePattern: { scoreResult: string; observations: string };
+    shoulderMobility: { scoreResult: string; observations: string };
+    coreStability: { scoreResult: string; observations: string };
+    balanceSingleLeg: { scoreResult: string; observations: string };
+  };
+
+  // 7) Flexibility & Mobility Tests
+  flexibilityTests: {
+    sitAndReach: { right: string; left: string; notes: string };
+    shoulderReach: { right: string; left: string; notes: string };
+    ankleDorsiflexion: { right: string; left: string; notes: string };
+    hipFlexorLength: { right: string; left: string; notes: string };
+  };
+
+  // 8) Strength & Muscular Endurance
+  strengthEndurance: {
+    pushUps: { result: string; notesTechnique: string };
+    plankHold: { result: string; notesTechnique: string };
+    wallSit: { result: string; notesTechnique: string };
+    gripStrength: { result: string; notesTechnique: string };
+    squatLegPressEstimate: { result: string; notesTechnique: string };
+  };
+
+  // 9) Cardiovascular Endurance
+  cardioEndurance: {
+    selectedTest:
+      | '3-Min Step Test (recovery HR)'
+      | 'Rockport 1-mile walk (time + HR)'
+      | '6-Min Walk Test (distance)'
+      | 'Cooper 12-Min Run (distance)'
+      | 'Treadmill/Bike Submax Test (protocol name)'
+      | '';
+    protocolName?: string;
+    result: string;
+    interpretationZones: string;
+  };
+
+  // 10) Power, Speed & Agility (Optional – Athletes/Advanced Clients)
+  powerSpeedAgility: {
+    verticalJump: { result: string; notes: string };
+    sprint10m: { result: string; notes: string };
+    sprint20m: { result: string; notes: string };
+    tTestAgility: { result: string; notes: string };
+  };
+
+  // 11) Summary, Risk Notes & Recommendations
+  summary: {
+    keyFindings: string;
+    trainingFocus: string;
+    retestDate: string;
+  };
+
+  // 12) Consent & Signatures
+  consent: {
+    infoAccurate: boolean;
+    understandPhysicalActivity: boolean;
+    consentDataRecording: boolean;
+    understandNotMedicalDiagnosis: boolean;
+    clientSignature: string;
+    assessorSignature: string;
+  };
 }
 
 export interface AttendanceRecord {
@@ -149,9 +314,13 @@ export interface AttendanceRecord {
   memberName: string;
   memberNumber: string;
   date: string; // YYYY-MM-DD
-  checkInTime: string; // HH:mm:ss
-  checkOutTime?: string; // HH:mm:ss
+  checkInTime: string; // formatted local time
+  checkOutTime?: string; // formatted local time
+  checkInTimestamp?: number; // Unix ms
+  checkOutTimestamp?: number; // Unix ms
+  durationSeconds?: number;
   durationMinutes?: number;
+  hoursLogged?: number;
   status: 'present' | 'absent' | 'holiday' | 'future';
   trainerName?: string;
   workoutType?: string;
@@ -167,7 +336,7 @@ export interface WorkoutSession {
   memberId: string;
   memberName: string;
   trainerName: string;
-  type: string; // 'Upper Body Strength', 'Cardio HIIT', 'Full Body Conditioning'
+  type: string;
   durationMinutes: number;
   exercises: {
     name: string;
@@ -176,9 +345,12 @@ export interface WorkoutSession {
     weight?: string;
   }[];
   completed: boolean;
+  notes?: string;
 }
 
 export interface FitnessMetric {
+  id?: string;
+  memberId?: string;
   date: string;
   weight: number;
   bodyFat?: number;
@@ -187,10 +359,12 @@ export interface FitnessMetric {
   caloriesBurned: number;
   steps: number;
   heartRateAvg: number;
+  notes?: string;
 }
 
 export interface Achievement {
   id: string;
+  memberId?: string;
   title: string;
   description: string;
   icon: string;
@@ -219,7 +393,7 @@ export type RequestStatus =
   | 'Complete';
 
 export interface OperationalRequest {
-  id: string; // REQ-2025-001
+  id: string;
   title: string;
   departmentId: string;
   departmentName: string;
@@ -246,7 +420,7 @@ export interface OperationalRequest {
 }
 
 export interface Expense {
-  id: string; // EXP-2025-001
+  id: string;
   departmentId: string;
   departmentName: string;
   amount: number;
@@ -284,7 +458,7 @@ export interface InventoryItem {
   departmentId: string;
   departmentName: string;
   category: string;
-  unit: string; // e.g. "Boxes", "Bottles", "Sets", "Units"
+  unit: string;
   quantity: number;
   minLevel: number;
   reorderLevel: number;
@@ -311,7 +485,7 @@ export interface DepartmentReport {
   departmentId: string;
   departmentName: string;
   reportType: 'Daily' | 'Weekly' | 'Monthly';
-  period: string; // e.g., "18 May 2025", "Week 20, May 2025"
+  period: string;
   submittedBy: string;
   submissionDate: string;
   status: 'Draft' | 'Submitted' | 'Reviewed' | 'Approved' | 'Returned';

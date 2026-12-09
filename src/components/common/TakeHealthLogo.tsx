@@ -13,31 +13,35 @@ export const TakeHealthLogo: React.FC<LogoProps> = ({
   className = ''
 }) => {
   const scales = {
-    sm: { height: 28 },
-    md: { height: 38 },
-    lg: { height: 50 },
-    xl: { height: 68 }
+    sm: { height: 38 },
+    md: { height: 52 },
+    lg: { height: 64 },
+    xl: { height: 84 }
   };
   const currentScale = scales[size];
 
   if (variant === 'icon-only') {
     return (
-      <span className={`inline-flex items-center justify-center ${className}`}>
+      <span className={`inline-flex items-center justify-center bg-transparent ${className}`}>
         <svg
-          viewBox="0 0 44 44"
+          viewBox="0 0 48 36"
           width={currentScale.height}
-          height={currentScale.height}
+          height={Math.round(currentScale.height * 0.75)}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           role="img"
           aria-label="TakeHealth"
         >
-          <rect width="44" height="44" rx="12" fill="#0B2A20" />
-          <g transform="translate(6, 6) scale(0.72)">
-            <path d="M6 34 C 8 20, 20 8, 38 4 C 36 18, 25 31, 6 34 Z" fill="#82C326" />
-            <path d="M6 34 C 18 26, 31 16, 38 4 C 34 26, 20 32, 6 34 Z" fill="#52A721" />
-            <path d="M6.5 33.5 C 18 24, 28 14, 37.5 4.5" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
-          </g>
+          {/* Upper leaf lobe matching takehealthglobal.com official mark */}
+          <path
+            d="M8 25 C12 10, 25 2, 45 2 C41 11, 31 14, 19 15 C14 16, 10 20, 8 25 Z"
+            fill="#6BB52B"
+          />
+          {/* Lower sweeping leaf lobe */}
+          <path
+            d="M3 33 C11 21, 21 16, 36 16 C32 25, 22 29, 12 29 C8 29, 5 31, 3 33 Z"
+            fill="#7AC143"
+          />
         </svg>
       </span>
     );
@@ -45,10 +49,12 @@ export const TakeHealthLogo: React.FC<LogoProps> = ({
 
   return (
     <img
-      src="/tklogo.png"
-      alt="TakeHealth"
+      src="/tklogo.png?v=2"
+      alt="takehealth"
       height={currentScale.height}
-      className={`inline-block object-contain ${className}`}
+      className={`inline-block object-contain bg-transparent ${
+        variant === 'light' ? 'brightness-115' : ''
+      } ${className}`}
       style={{ height: currentScale.height, width: 'auto' }}
     />
   );

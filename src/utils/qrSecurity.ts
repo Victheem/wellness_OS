@@ -187,11 +187,11 @@ export function checkQrAuthorization(
 
   // 3. Member role: Can access their own profile
   if (role === 'member') {
-    // If the member profile matches current user or if Victor Dan is acting as member
     const isSelf =
       currentUser.id === targetMember.id ||
-      currentUser.name.toLowerCase() === targetMember.fullName.toLowerCase() ||
-      targetMember.memberNumber === 'THF10023';
+      (!!currentUser.memberId && currentUser.memberId === targetMember.memberNumber) ||
+      currentUser.email.toLowerCase() === targetMember.email.toLowerCase() ||
+      currentUser.name.toLowerCase() === targetMember.fullName.toLowerCase();
 
     if (isSelf) {
       return {

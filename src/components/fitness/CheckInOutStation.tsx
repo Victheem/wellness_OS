@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { verifyAndDecryptToken } from '../../utils/qrSecurity';
+import { getLocalDateStr } from '../../utils/attendanceUtils';
+import { UserAvatar } from '../common/UserAvatar';
 import {
   QrCode,
   CheckCircle2,
@@ -28,12 +30,12 @@ interface CheckInOutStationProps {
 export const CheckInOutStation: React.FC<CheckInOutStationProps> = ({ isOpen, onClose }) => {
   const {
     members,
+    attendance,
     checkInMember,
     checkOutMember
   } = useApp();
 
-  const [selectedMemberNumber, setSelectedMemberNumber] = useState('THF10023');
-  const [searchFilter, setSearchFilter] = useState('');
+  const [selectedMemberNumber, setSelectedMemberNumber] = useState(members[0]?.memberNumber || '');
   const [encryptedScanInput, setEncryptedScanInput] = useState('');
   const [showEncryptedInput, setShowEncryptedInput] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -43,6 +45,28 @@ export const CheckInOutStation: React.FC<CheckInOutStationProps> = ({ isOpen, on
   const currentMember = members.find(
     m => m.memberNumber === selectedMemberNumber || m.id === selectedMemberNumber
   ) || members[0];
+
+  if (!currentMember) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center space-y-3 shadow-2xl">
+          <QrCode className="h-10 w-10 text-[#086938] mx-auto" />
+          <h3 className="text-base font-black text-slate-900 dark:text-white">
+            No Registered Clients Yet
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Register a client via Coach Hub or Quick Action first before scanning check-ins.
+          </p>
+          <button
+            onClick={onClose}
+            className="rounded-xl bg-[#15803D] px-5 py-2 text-xs font-bold text-white cursor-pointer"
+          >
+            Close Station
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const handleProcessEncryptedScan = (rawScanText: string) => {
     let token = rawScanText.trim();
@@ -125,6 +149,12 @@ export const CheckInOutStation: React.FC<CheckInOutStationProps> = ({ isOpen, on
   };
 
   const isCheckedIn = currentMember?.isCurrentlyCheckedIn;
+  const todayStr = getLocalDateStr();
+  const todayVisitsCount = attendance.filter(
+    a =>
+      a.date === todayStr &&
+      (a.memberId === currentMember.id || a.memberNumber === currentMember.memberNumber)
+  ).length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs">
@@ -230,10 +260,11 @@ export const CheckInOutStation: React.FC<CheckInOutStationProps> = ({ isOpen, on
           {/* Member Identity Banner */}
           <div className="flex flex-col sm:flex-row items-center sm:items-start justify-between gap-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-4">
             <div className="flex items-center gap-4">
-              <img
+              <UserAvatar
                 src={currentMember?.profilePhoto}
-                alt={currentMember?.fullName}
-                className="h-16 w-16 rounded-full object-cover ring-3 ring-[#15803D]"
+                name={currentMember?.fullName || 'Member'}
+                className="h-16 w-16 rounded-full ring-3 ring-[#15803D]"
+                textClassName="text-lg"
               />
               <div>
                 <h4 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">
@@ -271,7 +302,7 @@ export const CheckInOutStation: React.FC<CheckInOutStationProps> = ({ isOpen, on
                 {isCheckedIn ? currentMember.lastCheckInTime : '--:--:--'}
               </p>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                {isCheckedIn ? '18 May 2025' : 'No active session'}
+                {isCheckedIn ? new Date().toLocaleDateString() : 'No active session'}
               </p>
             </div>
 
@@ -322,7 +353,7 @@ export const CheckInOutStation: React.FC<CheckInOutStationProps> = ({ isOpen, on
           <div className="grid grid-cols-2 gap-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-center text-xs">
             <div>
               <span className="text-slate-400 font-medium">Today's Visits:</span>
-              <p className="text-sm font-bold text-slate-800 dark:text-slate-200">1</p>
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200">{todayVisitsCount}</p>
             </div>
             <div>
               <span className="text-slate-400 font-medium">Workout Streak:</span>

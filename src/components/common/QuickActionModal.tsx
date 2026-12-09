@@ -4,12 +4,13 @@ import {
   UserPlus,
   Briefcase,
   Receipt,
-  CheckSquare,
-  X,
-  PlusCircle,
-  Upload
+  X
 } from 'lucide-react';
 import { RequestType } from '../../types';
+import {
+  ClientOnboardingAssessmentForm,
+  ClientOnboardingSubmission
+} from '../fitness/ClientOnboardingAssessmentForm';
 
 interface QuickActionModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ interface QuickActionModalProps {
 export const QuickActionModal: React.FC<QuickActionModalProps> = ({ isOpen, onClose }) => {
   const {
     plans,
+    members,
     departments,
     registerMember,
     createRequest,
@@ -27,15 +29,6 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({ isOpen, onCl
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'member' | 'request' | 'expense'>('member');
-
-  // Form states - Member
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [planId, setPlanId] = useState(plans[0]?.id || '');
-  const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [weight, setWeight] = useState(75);
-  const [fitnessGoal, setFitnessGoal] = useState('Strength & Muscle Tone');
 
   // Form states - Request
   const [reqTitle, setReqTitle] = useState('');
@@ -54,19 +47,8 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({ isOpen, onCl
 
   if (!isOpen) return null;
 
-  const handleCreateMember = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName) return;
-    registerMember({
-      fullName,
-      email: email || `${fullName.toLowerCase().replace(/\s+/g, '.')}@client.takehealth.ng`,
-      phone: phone || '+234 800 000 0000',
-      gender,
-      currentWeight: Number(weight),
-      targetWeight: Number(weight) - 5,
-      fitnessGoal,
-      planId
-    });
+  const handleCreateMember = ({ memberData }: ClientOnboardingSubmission) => {
+    registerMember(memberData);
     onClose();
   };
 
@@ -111,7 +93,11 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({ isOpen, onCl
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-      <div className="relative w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div
+        className={`relative w-full overflow-hidden rounded-2xl bg-white dark:bg-slate-900 shadow-2xl transition-all ${
+          activeTab === 'member' ? 'max-w-5xl max-h-[94vh] flex flex-col' : 'max-w-xl'
+        }`}
+      >
         {/* Header Tabs */}
         <div className="border-b border-slate-200 bg-slate-50 px-6 pt-4 pb-3">
           <div className="flex items-center justify-between pb-3">
@@ -163,110 +149,19 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({ isOpen, onCl
           </div>
         </div>
 
-        {/* Tab 1: Member Form */}
+        {/* Tab 1: Member Onboarding & 12-Section TakeHealth Fitness Assessment Form */}
         {activeTab === 'member' && (
-          <form onSubmit={handleCreateMember} className="p-6 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Kemi Adeleke"
-                  value={fullName}
-                  onChange={e => setFullName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 p-2 text-xs font-semibold text-slate-800 focus:border-[#15803D] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number</label>
-                <input
-                  type="tel"
-                  placeholder="+234 803 123 4567"
-                  value={phone}
-                  onChange={e => setPhone(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 p-2 text-xs font-semibold text-slate-800 focus:border-[#15803D] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
-                <input
-                  type="email"
-                  placeholder="kemi@example.com"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 p-2 text-xs font-semibold text-slate-800 focus:border-[#15803D] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Membership Plan</label>
-                <select
-                  value={planId}
-                  onChange={e => setPlanId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 p-2 text-xs font-semibold text-slate-800 focus:border-[#15803D] focus:outline-none"
-                >
-                  {plans.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (₦{p.price.toLocaleString()} / {p.cycleDays} days)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
-                <select
-                  value={gender}
-                  onChange={e => setGender(e.target.value as any)}
-                  className="w-full rounded-xl border border-slate-300 p-2 text-xs font-semibold text-slate-800 focus:border-[#15803D] focus:outline-none"
-                >
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Current Weight (kg)</label>
-                <input
-                  type="number"
-                  value={weight}
-                  onChange={e => setWeight(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-300 p-2 text-xs font-semibold text-slate-800 focus:border-[#15803D] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Primary Fitness Goal</label>
-              <input
-                type="text"
-                value={fitnessGoal}
-                onChange={e => setFitnessGoal(e.target.value)}
-                placeholder="e.g. Fat loss, Marathon prep, Rehabilitation"
-                className="w-full rounded-xl border border-slate-300 p-2 text-xs font-semibold text-slate-800 focus:border-[#15803D] focus:outline-none"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded-xl bg-[#15803D] px-5 py-2 text-xs font-bold text-white hover:bg-[#166534] shadow-sm"
-              >
-                Register & Issue QR Pass
-              </button>
-            </div>
-          </form>
+          <div className="overflow-y-auto p-6">
+            <ClientOnboardingAssessmentForm
+              plans={plans}
+              assessorName={currentUser.name}
+              assessorId={currentUser.role === 'trainer' ? currentUser.id : undefined}
+              existingMemberCount={members.length}
+              submitLabel="Register Client, Save Assessment & Issue QR Pass"
+              onCancel={onClose}
+              onSubmit={handleCreateMember}
+            />
+          </div>
         )}
 
         {/* Tab 2: Service Request */}

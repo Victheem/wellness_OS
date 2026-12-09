@@ -1,19 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ALL_PLATFORM_PAGES, ROLE_DEFAULT_PAGES } from '../../data/seedData';
-import { Role, NotificationItem } from '../../types';
+import { Role, NotificationItem, UserProfile } from '../../types';
 import {
   Building2,
   Users,
   ShieldCheck,
-  RefreshCw,
+  Sparkles,
   CheckCircle2,
   Lock,
   UserPlus,
   Megaphone,
   Check,
   X,
-  Send
+  Send,
+  KeyRound,
+  Award
 } from 'lucide-react';
 
 const ROLE_OPTIONS: { value: Role; label: string }[] = [
@@ -34,21 +36,24 @@ export const SettingsView: React.FC = () => {
   const {
     currentUser,
     users,
+    departments,
+    plans,
     updateUserRoleAndPages,
     createStaffUser,
     publishOfficialCircular,
     notifications,
-    resetDemoData,
+    initializeClinicTemplates,
     auditLogs
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'roles' | 'circulars' | 'general' | 'security' | 'audit'>(
     currentUser.role === 'super_admin' ? 'roles' : 'general'
   );
-  const [resetSuccess, setResetSuccess] = useState(false);
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
+  const [seedingTemplates, setSeedingTemplates] = useState(false);
 
   // RBAC Editor State
-  const [selectedUserId, setSelectedUserId] = useState<string>(users[1]?.id || users[0]?.id || '');
+  const [selectedUserId, setSelectedUserId] = useState<string>(users[0]?.id || '');
   const selectedUser = users.find(u => u.id === selectedUserId) || users[0];
 
   const [draftRole, setDraftRole] = useState<Role>(selectedUser?.role || 'trainer');
@@ -56,13 +61,26 @@ export const SettingsView: React.FC = () => {
     selectedUser?.assignedPages || ROLE_DEFAULT_PAGES[selectedUser?.role || 'trainer'] || []
   );
   const [rbacFeedback, setRbacFeedback] = useState<string | null>(null);
+  const [lastCreatedStaff, setLastCreatedStaff] = useState<UserProfile | null>(null);
 
-  // Add New Staff Form
-  const [showAddStaff, setShowAddStaff] = useState(false);
+  // Add New Staff / Coach Form
+  const [showAddStaff, setShowAddStaff] = useState(users.length <= 1);
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [newStaffPhone, setNewStaffPhone] = useState('');
   const [newStaffRole, setNewStaffRole] = useState<Role>('trainer');
   const [newStaffDept, setNewStaffDept] = useState('Fitness & Wellness');
+  const [newStaffPin, setNewStaffPin] = useState(String(Math.floor(1000 + Math.random() * 8999)));
+
+  // Coach Bio Fields (shown when registering a Coach / Personal Trainer)
+  const [coachTitle, setCoachTitle] = useState('Senior Personal Trainer & Performance Coach');
+  const [experienceYears, setExperienceYears] = useState(5);
+  const [coachStudio, setCoachStudio] = useState('Studio A • TakeHealth Wellness Center');
+  const [coachHours, setCoachHours] = useState('Mon – Sat • 07:00 AM – 04:00 PM');
+  const [coachBio, setCoachBio] = useState('');
+  const [coachPhilosophy, setCoachPhilosophy] = useState('');
+  const [coachSpecialties, setCoachSpecialties] = useState('Strength & Conditioning, Fat Loss, Mobility');
+  const [coachCerts, setCoachCerts] = useState('Certified Personal Trainer (CPT), CPR / AED Certified');
 
   // Official Circular Publisher State
   const [circularTitle, setCircularTitle] = useState('');
@@ -100,21 +118,46 @@ export const SettingsView: React.FC = () => {
   const handleCreateStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStaffName.trim() || !newStaffEmail.trim()) return;
+    const isCoach = newStaffRole === 'trainer';
     const created = createStaffUser({
       name: newStaffName.trim(),
       email: newStaffEmail.trim(),
+      phone: newStaffPhone.trim() || undefined,
       role: newStaffRole,
       departmentName: newStaffDept,
-      assignedPages: ROLE_DEFAULT_PAGES[newStaffRole]
+      pin: newStaffPin,
+      assignedPages: ROLE_DEFAULT_PAGES[newStaffRole],
+      ...(isCoach
+        ? {
+            coachTitle: coachTitle.trim(),
+            experienceYears: Number(experienceYears) || 1,
+            studioLocation: coachStudio.trim(),
+            availableHours: coachHours.trim(),
+            bio: coachBio.trim() || undefined,
+            philosophy: coachPhilosophy.trim() || undefined,
+            specialties: coachSpecialties
+              .split(',')
+              .map(s => s.trim())
+              .filter(Boolean),
+            certifications: coachCerts
+              .split(',')
+              .map(c => c.trim())
+              .filter(Boolean)
+          }
+        : {})
     });
     setSelectedUserId(created.id);
+    setLastCreatedStaff(created);
     setNewStaffName('');
     setNewStaffEmail('');
+    setNewStaffPhone('');
+    setCoachBio('');
+    setCoachPhilosophy('');
+    setNewStaffPin(String(Math.floor(1000 + Math.random() * 8999)));
     setShowAddStaff(false);
     setRbacFeedback(
-      `Created ${created.name} (${created.staffCode}, PIN: ${created.pin}). You can customize their assigned pages below.`
+      `Registered ${created.name} as ${created.role.replace('_', ' ')} (${created.staffCode}, PIN: ${created.pin}). Customize their assigned pages below.`
     );
-    setTimeout(() => setRbacFeedback(null), 6000);
   };
 
   const handlePublishCircular = (e: React.FormEvent) => {
@@ -127,11 +170,18 @@ export const SettingsView: React.FC = () => {
     setTimeout(() => setCircularSentMsg(null), 5000);
   };
 
-  const handleReset = () => {
-    if (window.confirm('Reset all members, requests, expenses, roles, and attendance back to default seed data?')) {
-      resetDemoData();
-      setResetSuccess(true);
-      setTimeout(() => setResetSuccess(false), 3000);
+  const handleInitializeTemplates = async () => {
+    setSeedingTemplates(true);
+    try {
+      const res = await initializeClinicTemplates();
+      setTemplateNotice(
+        res.seededDepartments > 0 || res.seededPlans > 0
+          ? `Initialized ${res.seededDepartments} departments and ${res.seededPlans} membership plans in Cloud Firestore.`
+          : 'Default departments and membership plans are already configured.'
+      );
+      setTimeout(() => setTemplateNotice(null), 5000);
+    } finally {
+      setSeedingTemplates(false);
     }
   };
 
@@ -149,25 +199,31 @@ export const SettingsView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white">
-            Platform Settings, Role Assignment & Governance
+            Platform Settings, Coach & Staff Registration, & RBAC
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Assign user roles, grant or revoke page access dynamically, broadcast official circulars, and review audit logs
+            Register coaches & staff, assign roles and page permissions dynamically, broadcast official circulars, and review audit logs
           </p>
         </div>
 
-        <button
-          onClick={handleReset}
-          className="flex items-center gap-1.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2 text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-all shadow-xs cursor-pointer"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          <span>Reset Demo Data</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {(departments.length === 0 || plans.length === 0) &&
+            (currentUser.role === 'super_admin' || currentUser.role === 'org_admin') && (
+              <button
+                onClick={handleInitializeTemplates}
+                disabled={seedingTemplates}
+                className="flex items-center gap-1.5 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 text-xs font-bold text-[#086938] dark:text-[#82C326] hover:bg-emerald-100 transition-all shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{seedingTemplates ? 'Initializing...' : 'Initialize Default Departments & Plans'}</span>
+              </button>
+            )}
+        </div>
       </div>
 
-      {resetSuccess && (
+      {templateNotice && (
         <div className="rounded-2xl bg-emerald-100 dark:bg-emerald-950 p-3 text-center text-xs font-bold text-emerald-800 dark:text-emerald-200">
-          Demo data reset successfully to clean initial state.
+          {templateNotice}
         </div>
       )}
 
@@ -182,7 +238,7 @@ export const SettingsView: React.FC = () => {
           }`}
         >
           <Users className="h-3.5 w-3.5" />
-          <span>Role & Page Access Control (RBAC)</span>
+          <span>Register Staff/Coach & Access Control</span>
         </button>
 
         <button
@@ -227,17 +283,40 @@ export const SettingsView: React.FC = () => {
               : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          Immutable Audit Log ({auditLogs.length})
+          Live Audit Log ({auditLogs.length})
         </button>
       </div>
 
-      {/* Tab: Role & Page Access Control (Super Admin Assignment) */}
+      {/* Tab: Role & Page Access Control (Super Admin Registration & Assignment) */}
       {activeTab === 'roles' && (
         <div className="space-y-5">
           {rbacFeedback && (
             <div className="rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 p-3.5 text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-[#086938] dark:text-[#82C326] shrink-0" />
               <span>{rbacFeedback}</span>
+            </div>
+          )}
+
+          {lastCreatedStaff && (
+            <div className="rounded-2xl border-2 border-[#82C326] bg-emerald-50/80 dark:bg-emerald-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="space-y-1">
+                <p className="font-black text-[#086938] dark:text-[#82C326] flex items-center gap-1.5">
+                  <CheckCircle2 className="h-4 w-4" />
+                  New Account Provisioned & Ready to Sign In!
+                </p>
+                <p className="text-slate-700 dark:text-slate-300">
+                  <strong>{lastCreatedStaff.name}</strong> ({lastCreatedStaff.role.replace('_', ' ')}) • Email:{' '}
+                  <span className="font-mono font-bold">{lastCreatedStaff.email}</span> • Staff Code:{' '}
+                  <span className="font-mono font-black text-[#086938] dark:text-[#82C326]">{lastCreatedStaff.staffCode}</span> • Clock PIN:{' '}
+                  <span className="font-mono font-black text-amber-600 dark:text-amber-400">{lastCreatedStaff.pin}</span>
+                </p>
+              </div>
+              <button
+                onClick={() => setLastCreatedStaff(null)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-bold text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
             </div>
           )}
 
@@ -252,60 +331,78 @@ export const SettingsView: React.FC = () => {
                   Super Admin Role & Page Access Matrix
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Select any user below to assign their role and check/uncheck which pages they can access and control.
+                  Register Coaches & Staff below, assign their roles, and check/uncheck which pages they control.
                 </p>
               </div>
             </div>
 
             <button
               onClick={() => setShowAddStaff(s => !s)}
-              className="flex items-center gap-1.5 rounded-xl bg-[#086938] hover:bg-[#064e29] px-4 py-2 text-xs font-extrabold text-white shadow-xs cursor-pointer shrink-0"
+              className="flex items-center gap-1.5 rounded-xl bg-[#086938] hover:bg-[#064e29] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs cursor-pointer shrink-0"
             >
               <UserPlus className="h-4 w-4 text-[#82C326]" />
-              <span>{showAddStaff ? 'Close Form' : '+ Add Staff / User'}</span>
+              <span>{showAddStaff ? 'Hide Registration Form' : '+ Register Coach / Staff'}</span>
             </button>
           </div>
 
-          {/* Add Staff Inline Card */}
+          {/* Register Coach / Staff Form */}
           {showAddStaff && (
             <form
               onSubmit={handleCreateStaff}
-              className="rounded-3xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 p-5 shadow-md space-y-4"
+              className="rounded-3xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-md space-y-4"
             >
-              <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                Provision New Staff Account (Auto-generates Staff QR & 4-Digit PIN)
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
+                  <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                    Register New Coach or Staff Account (Auto-generates Staff QR & 4-Digit PIN)
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    When registering a Coach / Personal Trainer, include their bio details so clients see their official coach profile.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Full Name *</label>
                   <input
                     type="text"
                     required
                     value={newStaffName}
                     onChange={e => setNewStaffName(e.target.value)}
-                    placeholder="e.g. Samuel Okafor"
+                    placeholder="e.g. Coach Daniel Ade"
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Email Address (Login) *</label>
                   <input
                     type="email"
                     required
                     value={newStaffEmail}
                     onChange={e => setNewStaffEmail(e.target.value)}
-                    placeholder="samuel@takehealth.ng"
+                    placeholder="daniel@takehealth.ng"
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Assign Role</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Phone Number</label>
+                  <input
+                    type="text"
+                    value={newStaffPhone}
+                    onChange={e => setNewStaffPhone(e.target.value)}
+                    placeholder="+234 803 000 0000"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Assign Role *</label>
                   <select
                     value={newStaffRole}
                     onChange={e => setNewStaffRole(e.target.value as Role)}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
+                    className="w-full rounded-xl border border-emerald-300 dark:border-emerald-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-bold text-slate-900 dark:text-white"
                   >
-                    {ROLE_OPTIONS.map(r => (
+                    {ROLE_OPTIONS.filter(r => r.value !== 'member').map(r => (
                       <option key={r.value} value={r.value}>{r.label}</option>
                     ))}
                   </select>
@@ -319,12 +416,113 @@ export const SettingsView: React.FC = () => {
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
                   />
                 </div>
+                <div>
+                  <label className="block font-bold text-[#086938] dark:text-[#82C326] mb-1 flex items-center gap-1">
+                    <KeyRound className="h-3.5 w-3.5" /> 4-Digit Clock PIN
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    required
+                    value={newStaffPin}
+                    onChange={e => setNewStaffPin(e.target.value.replace(/\D/g, ''))}
+                    className="w-full rounded-xl border-2 border-emerald-300 dark:border-emerald-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono font-black text-[#086938] dark:text-[#82C326]"
+                  />
+                </div>
               </div>
+
+              {/* Dedicated Coach Bio Fields */}
+              {newStaffRole === 'trainer' && (
+                <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 space-y-3 text-xs">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-[#086938] dark:text-[#82C326] flex items-center gap-1.5">
+                    <Award className="h-3.5 w-3.5" />
+                    Coach Bio Profile (Displayed to Assigned Clients)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Professional Title</label>
+                      <input
+                        type="text"
+                        value={coachTitle}
+                        onChange={e => setCoachTitle(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Years Experience</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={experienceYears}
+                        onChange={e => setExperienceYears(Number(e.target.value))}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Studio Location</label>
+                      <input
+                        type="text"
+                        value={coachStudio}
+                        onChange={e => setCoachStudio(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Available Hours</label>
+                      <input
+                        type="text"
+                        value={coachHours}
+                        onChange={e => setCoachHours(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Specialties (comma separated)</label>
+                      <input
+                        type="text"
+                        value={coachSpecialties}
+                        onChange={e => setCoachSpecialties(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Certifications (comma separated)</label>
+                      <input
+                        type="text"
+                        value={coachCerts}
+                        onChange={e => setCoachCerts(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Coaching Philosophy</label>
+                      <input
+                        type="text"
+                        value={coachPhilosophy}
+                        onChange={e => setCoachPhilosophy(e.target.value)}
+                        placeholder="e.g. Consistency and smart recovery build lasting strength."
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">Coach Biography</label>
+                      <textarea
+                        rows={2}
+                        value={coachBio}
+                        onChange={e => setCoachBio(e.target.value)}
+                        placeholder="Brief professional bio describing background and coaching results..."
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAddStaff(false)}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -332,7 +530,7 @@ export const SettingsView: React.FC = () => {
                   type="submit"
                   className="rounded-xl bg-[#086938] px-5 py-2 text-xs font-black text-white hover:bg-[#064e29] cursor-pointer"
                 >
-                  Create & Generate QR/PIN
+                  {newStaffRole === 'trainer' ? 'Register & Assign Coach' : 'Register Staff & Generate QR/PIN'}
                 </button>
               </div>
             </form>
@@ -343,7 +541,7 @@ export const SettingsView: React.FC = () => {
             {/* Left: Users List */}
             <div className="lg:col-span-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-2 max-h-[640px] overflow-y-auto">
               <p className="px-2 py-1 text-[11px] font-black uppercase tracking-wider text-slate-400">
-                Platform Users ({users.length})
+                Registered Platform Users ({users.length})
               </p>
               {users.map(u => {
                 const isSelected = selectedUser?.id === u.id;
@@ -364,13 +562,15 @@ export const SettingsView: React.FC = () => {
                         <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
                           {u.name}
                         </p>
-                        {u.staffCode && (
+                        {(u.staffCode || u.memberId) && (
                           <span className="rounded bg-slate-200 dark:bg-slate-700 px-1.5 py-0.2 text-[9px] font-mono font-bold text-slate-700 dark:text-slate-200">
-                            {u.staffCode}
+                            {u.staffCode || u.memberId}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{u.email}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {u.email} {u.pin ? `• PIN ${u.pin}` : ''}
+                      </p>
                     </div>
 
                     <div className="text-right shrink-0">
@@ -599,28 +799,34 @@ export const SettingsView: React.FC = () => {
               Published Official Circulars ({circularList.length})
             </h3>
             <div className="space-y-3 max-h-[440px] overflow-y-auto">
-              {circularList.map(c => (
-                <div
-                  key={c.id}
-                  className="rounded-2xl border border-amber-200 dark:border-amber-800/50 bg-amber-50/40 dark:bg-amber-950/20 p-4"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black text-slate-900 dark:text-white">
-                      {c.title}
-                    </span>
-                    <span className="rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300">
-                      Circular
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
-                    {c.message}
-                  </p>
-                  <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
-                    <span>From: {c.senderName || 'Super Admin Office'}</span>
-                    <span>{c.timestamp}</span>
-                  </div>
+              {circularList.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-8 text-center text-xs text-slate-400">
+                  No official circulars published yet. Use the form on the left to broadcast a notice.
                 </div>
-              ))}
+              ) : (
+                circularList.map(c => (
+                  <div
+                    key={c.id}
+                    className="rounded-2xl border border-amber-200 dark:border-amber-800/50 bg-amber-50/40 dark:bg-amber-950/20 p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-slate-900 dark:text-white">
+                        {c.title}
+                      </span>
+                      <span className="rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300">
+                        Circular
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                      {c.message}
+                    </p>
+                    <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+                      <span>From: {c.senderName || 'Super Admin Office'}</span>
+                      <span>{c.timestamp}</span>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -646,8 +852,13 @@ export const SettingsView: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50 dark:bg-slate-800/60">
               <span className="font-bold text-slate-400 uppercase text-[10px]">Headquarters Location</span>
-              <p className="font-extrabold text-slate-900 dark:text-white text-sm mt-1">TakeHealth Wellness Center, Lekki</p>
-              <p className="text-slate-500 dark:text-slate-400 mt-0.5">Plot 14 Admiralty Way, Lekki Phase 1, Lagos, Nigeria</p>
+              <p className="font-extrabold text-slate-900 dark:text-white text-sm mt-1">TakeHealth Global Ltd — Abuja HQ</p>
+              <p className="text-slate-500 dark:text-slate-400 mt-0.5">
+                B02-B09 Premium Plaza, Plot 759, Akpabuyo Street, Off Bwari Expressway, FCT Nigeria
+              </p>
+              <p className="text-slate-500 dark:text-slate-400 mt-1 font-mono text-[11px]">
+                09135893755 • www.takehealthglobal.com
+              </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50 dark:bg-slate-800/60">
@@ -680,10 +891,10 @@ export const SettingsView: React.FC = () => {
         <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto shadow-xs">
           <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-6 py-4">
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-              System Audit Event Stream (Append-Only)
+              Live System Audit Stream (Append-Only)
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Every check-in, role assignment, status change, and approval is immutably timestamped
+              Every registration, clock-in/out, progress log, role assignment, and approval is immutably timestamped
             </p>
           </div>
           <table className="w-full text-left text-xs">
@@ -697,24 +908,32 @@ export const SettingsView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium text-slate-700 dark:text-slate-300">
-              {auditLogs.map(a => (
-                <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="py-3 pl-6 pr-3 font-mono text-[11px] text-slate-400">
-                    {a.timestamp}
+              {auditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                    No live audit events recorded yet. Register a coach, add a client, or clock in to see real-time logs here.
                   </td>
-                  <td className="px-3 py-3">
-                    <span className="font-bold text-slate-900 dark:text-white">{a.actor}</span>
-                    <span className="text-[10px] text-slate-400 ml-1.5 capitalize">({a.role.replace('_', ' ')})</span>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">
-                      {a.recordType}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 font-bold text-[#15803D] dark:text-[#82C326]">{a.action}</td>
-                  <td className="py-3 pl-3 pr-6 text-slate-500 dark:text-slate-400">{a.comment}</td>
                 </tr>
-              ))}
+              ) : (
+                auditLogs.map(a => (
+                  <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="py-3 pl-6 pr-3 font-mono text-[11px] text-slate-400">
+                      {a.timestamp}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className="font-bold text-slate-900 dark:text-white">{a.actor}</span>
+                      <span className="text-[10px] text-slate-400 ml-1.5 capitalize">({a.role.replace('_', ' ')})</span>
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                        {a.recordType}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 font-bold text-[#15803D] dark:text-[#82C326]">{a.action}</td>
+                    <td className="py-3 pl-3 pr-6 text-slate-500 dark:text-slate-400">{a.comment}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

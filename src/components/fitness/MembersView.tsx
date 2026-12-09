@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { UserAvatar } from '../common/UserAvatar';
 import {
   Users,
   Search,
@@ -135,10 +136,11 @@ export const MembersView: React.FC<MembersViewProps> = ({ onSelectMember }) => {
                   {/* Member Cell */}
                   <td className="py-3.5 pl-6 pr-3">
                     <div className="flex items-center gap-3">
-                      <img
+                      <UserAvatar
                         src={m.profilePhoto}
-                        alt={m.fullName}
-                        className="h-10 w-10 rounded-full object-cover ring-1 ring-slate-200"
+                        name={m.fullName}
+                        className="h-10 w-10 rounded-full ring-1 ring-slate-200"
+                        textClassName="text-xs"
                       />
                       <div>
                         <p className="font-extrabold text-slate-900 group-hover:text-[#15803D] transition-colors">
@@ -152,7 +154,7 @@ export const MembersView: React.FC<MembersViewProps> = ({ onSelectMember }) => {
                   {/* Plan */}
                   <td className="px-3 py-3.5">
                     <span className="font-bold text-slate-800">{m.currentPlanName}</span>
-                    <p className="text-[11px] text-slate-400">28 Days Cycle</p>
+                    <p className="text-[11px] text-slate-400">{m.totalCycleDays || 28} Days Cycle</p>
                   </td>
 
                   {/* Streak & Rate */}

@@ -1,16 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TakeHealthLogo } from '../common/TakeHealthLogo';
+import { UserAvatar } from '../common/UserAvatar';
 import { ClientQrGenerator } from '../fitness/ClientQrGenerator';
+import { FitnessAssessmentSummaryView } from '../fitness/ClientOnboardingAssessmentForm';
+import {
+  AFitConnectedDevicesPanel,
+  AFitBodyCompositionRecord
+} from '../../modules/AFitHealthIntegration';
+import {
+  computeLiveMemberStats,
+  formatDurationCompact,
+  formatHoursDecimal
+} from '../../utils/attendanceUtils';
 import {
   Flame,
   Dumbbell,
   Scale,
   QrCode,
-  CheckCircle2,
-  Clock,
   Sparkles,
-  Smartphone,
   X,
   ArrowLeft,
   Megaphone,
@@ -18,7 +26,7 @@ import {
   HeartPulse,
   Activity,
   History,
-  User
+  FileText
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -28,17 +36,19 @@ export const ClientDashboard: React.FC = () => {
     activeView,
     selectedMemberId,
     members,
+    cycles,
     attendance,
+    workouts,
     metrics,
     notifications,
     markNotificationAsRead,
     checkInMember,
     checkOutMember,
-    achievements,
-    setIsMobileAppSimulatorOpen
+    logClientProgress,
+    achievements
   } = useApp();
 
-  // Resolve logged-in client dynamically, falling back to selectedMemberId or Victor Dan
+  // Resolve logged-in client dynamically, falling back to selectedMemberId or first registered member
   const member =
     members.find(
       m =>
@@ -46,11 +56,10 @@ export const ClientDashboard: React.FC = () => {
         m.email.toLowerCase() === currentUser.email.toLowerCase()
     ) ||
     members.find(m => m.id === selectedMemberId) ||
-    members.find(m => m.memberNumber === 'THF10023') ||
     members[0];
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'body-comp' | 'clock-history' | 'circulars' | 'qr-generator'
+    'overview' | 'body-comp' | 'assessment' | 'clock-history' | 'circulars' | 'qr-generator'
   >(activeView === 'client-qr' ? 'qr-generator' : 'overview');
   const [showQrModal, setShowQrModal] = useState(false);
 
@@ -60,13 +69,34 @@ export const ClientDashboard: React.FC = () => {
     }
   }, [activeView]);
 
-  const isCheckedIn = member?.isCurrentlyCheckedIn;
+  if (!member) {
+    return (
+      <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
+        <h2 className="text-xl font-black text-slate-900 dark:text-white">
+          Client Portal Not Provisioned Yet
+        </h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Ask your TakeHealth Coach or Admin to onboard you using the Fitness Test &amp; Assessment Form so your portal, QR code, and PIN are activated.
+        </p>
+      </div>
+    );
+  }
+
+  const liveStats = computeLiveMemberStats(member, attendance, cycles, metrics);
+  const isCheckedIn = member.isCurrentlyCheckedIn;
   const memberClockHistory = attendance.filter(
     a => a.memberId === member.id || a.memberNumber === member.memberNumber
   );
-  const memberMetrics = metrics;
+  const memberMetrics = metrics.filter(m => !m.memberId || m.memberId === member.id);
+  const memberWorkouts = workouts.filter(
+    w => w.memberId === member.id || w.memberName.toLowerCase() === member.fullName.toLowerCase()
+  );
+  const memberAchievements = achievements.filter(a => !a.memberId || a.memberId === member.id);
   const officialCirculars = notifications.filter(n => n.category === 'official_circular');
   const unreadCirculars = officialCirculars.filter(n => !n.read).length;
+  const attendanceDashOffset = Number(
+    (238.7 * (1 - Math.min(100, liveStats.attendanceRatePercent) / 100)).toFixed(1)
+  );
 
   const handlePunch = () => {
     if (isCheckedIn) {
@@ -94,7 +124,7 @@ export const ClientDashboard: React.FC = () => {
               Welcome back, {member.fullName.split(' ')[0]} 👋
             </h1>
             <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 px-2.5 py-0.5 text-[11px] font-mono font-black text-[#086938] dark:text-[#82C326]">
-              {member.memberNumber} • PIN: {member.pin || '4829'}
+              {member.memberNumber}{member.pin ? ` • PIN: ${member.pin}` : ''}
             </span>
           </div>
           <p className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 mt-1">
@@ -108,15 +138,7 @@ export const ClientDashboard: React.FC = () => {
             className="flex items-center gap-2 rounded-xl bg-[#0B2A20] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#124233] transition-all ring-1 ring-emerald-500/40 cursor-pointer"
           >
             <QrCode className="h-4 w-4 text-[#8CE024]" />
-            <span>My QR & PIN Pass</span>
-          </button>
-
-          <button
-            onClick={() => setIsMobileAppSimulatorOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3.5 py-2 text-xs font-bold text-[#15803D] dark:text-[#82C326] hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all cursor-pointer"
-          >
-            <Smartphone className="h-4 w-4 text-[#8CE024]" />
-            <span className="hidden sm:inline">Mobile View</span>
+            <span>My QR &amp; PIN Pass</span>
           </button>
         </div>
       </div>
@@ -144,7 +166,19 @@ export const ClientDashboard: React.FC = () => {
           }`}
         >
           <Scale className="h-4 w-4" />
-          <span>Personal Info & Body Composition</span>
+          <span>Personal Info &amp; Body Composition</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('assessment')}
+          className={`flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-bold transition-all cursor-pointer ${
+            activeTab === 'assessment'
+              ? 'border-[#15803D] dark:border-[#82C326] text-[#15803D] dark:text-[#82C326]'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          <FileText className="h-4 w-4" />
+          <span>Assessment Form</span>
         </button>
 
         <button
@@ -204,13 +238,23 @@ export const ClientDashboard: React.FC = () => {
               <span className="text-slate-500">Client ID: {member.memberNumber}</span>
               <span className="rounded-lg bg-emerald-100 dark:bg-emerald-950 px-3 py-1 font-mono font-black text-[#086938] dark:text-[#82C326] flex items-center gap-1">
                 <KeyRound className="h-3.5 w-3.5" />
-                Clock-In/Out PIN: {member.pin || '4829'}
+                Clock-In/Out PIN: {member.pin || '—'}
               </span>
             </div>
           </div>
           <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
             <ClientQrGenerator initialMemberId={member.id} onBack={() => setActiveTab('overview')} />
           </div>
+        </div>
+      )}
+
+      {/* Tab: Saved Onboarding Fitness Test & Assessment Form */}
+      {activeTab === 'assessment' && (
+        <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+          <FitnessAssessmentSummaryView
+            assessment={member.fitnessAssessment}
+            memberName={member.fullName}
+          />
         </div>
       )}
 
@@ -221,10 +265,11 @@ export const ClientDashboard: React.FC = () => {
             {/* Personal Profile Card */}
             <div className="lg:col-span-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-4">
               <div className="flex items-center gap-4">
-                <img
+                <UserAvatar
                   src={member.profilePhoto}
-                  alt={member.fullName}
-                  className="h-16 w-16 rounded-2xl object-cover ring-2 ring-[#82C326]"
+                  name={member.fullName}
+                  className="h-16 w-16 rounded-2xl ring-2 ring-[#82C326]"
+                  textClassName="text-lg"
                 />
                 <div>
                   <h3 className="text-lg font-black text-slate-900 dark:text-white">{member.fullName}</h3>
@@ -242,23 +287,31 @@ export const ClientDashboard: React.FC = () => {
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400">Personal PIN</span>
-                  <p className="font-mono font-black text-[#086938] dark:text-[#82C326]">{member.pin || '4829'}</p>
+                  <p className="font-mono font-black text-[#086938] dark:text-[#82C326]">{member.pin || '—'}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Phone</span>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200">{member.phone}</p>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Phone / WhatsApp</span>
+                  <p className="font-semibold text-slate-800 dark:text-slate-200">{member.phone || '—'}</p>
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400">Blood Group</span>
                   <p className="font-semibold text-slate-800 dark:text-slate-200">{member.bloodGroup}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Assigned Coach</span>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200">{member.trainerName || 'John Doe'}</p>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">NIN</span>
+                  <p className="font-mono font-semibold text-slate-800 dark:text-slate-200">{member.nin || '—'}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Address</span>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">{member.address}</p>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Marital Status</span>
+                  <p className="font-semibold text-slate-800 dark:text-slate-200">{member.maritalStatus || '—'}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Assigned Coach</span>
+                  <p className="font-semibold text-slate-800 dark:text-slate-200">{member.trainerName || 'Assigned by TakeHealth'}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">Location / Address</span>
+                  <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">{member.address || '—'}</p>
                 </div>
               </div>
             </div>
@@ -286,21 +339,27 @@ export const ClientDashboard: React.FC = () => {
                 </div>
                 <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5">
                   <span className="text-[10px] font-bold uppercase text-slate-400">Body Fat %</span>
-                  <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">{member.bodyFat ?? 17.8}%</p>
+                  <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">
+                    {member.bodyFat !== undefined ? `${member.bodyFat}%` : '—'}
+                  </p>
                 </div>
                 <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5">
                   <span className="text-[10px] font-bold uppercase text-slate-400">Muscle Mass</span>
-                  <p className="text-xl font-black text-[#086938] dark:text-[#82C326] mt-1">{member.muscleMass ?? 39.4} kg</p>
+                  <p className="text-xl font-black text-[#086938] dark:text-[#82C326] mt-1">
+                    {member.muscleMass !== undefined ? `${member.muscleMass} kg` : '—'}
+                  </p>
                 </div>
                 <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5">
                   <span className="text-[10px] font-bold uppercase text-slate-400">BMI Index</span>
-                  <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{member.bmi ?? 24.1}</p>
+                  <p className="text-xl font-black text-slate-900 dark:text-white mt-1">
+                    {member.bmi !== undefined ? member.bmi : '—'}
+                  </p>
                 </div>
                 <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5">
                   <span className="text-[10px] font-bold uppercase text-slate-400">Resting HR</span>
                   <p className="text-xl font-black text-rose-600 dark:text-rose-400 mt-1 flex items-center gap-1">
                     <HeartPulse className="h-4 w-4" />
-                    {member.restingHeartRate ?? 62} bpm
+                    {member.restingHeartRate !== undefined ? `${member.restingHeartRate} bpm` : '—'}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3.5">
@@ -335,6 +394,28 @@ export const ClientDashboard: React.FC = () => {
               )}
             </div>
           </div>
+
+          {/* Additive Connected Devices: AFit Smart Scale Integration */}
+          <AFitConnectedDevicesPanel
+            identity={{
+              userId: currentUser.id,
+              memberId: member.id,
+              memberNumber: member.memberNumber,
+              fullName: member.fullName,
+              currentWeightKg: member.currentWeight
+            }}
+            onRecordConfirmed={(record: AFitBodyCompositionRecord) => {
+              if (record.weightKg === undefined) return;
+              logClientProgress({
+                memberId: member.id,
+                weight: record.weightKg,
+                bodyFat: record.bodyFatPct,
+                muscleMass: record.muscleMassKg ?? record.skeletalMuscleMassKg ?? record.leanBodyMassKg,
+                bmi: record.bmi,
+                notes: `AFit Smart Scale (${record.sourceAppName} • ${record.measurementMethod} • Measured ${record.measuredAt.slice(0, 10)})`
+              });
+            }}
+          />
         </div>
       )}
 
@@ -375,7 +456,7 @@ export const ClientDashboard: React.FC = () => {
               {memberClockHistory.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-400">
-                    No clock-in records yet. Scan your QR or enter PIN {member.pin || '4829'} to clock in!
+                    No clock-in records yet. Scan your QR{member.pin ? ` or enter PIN ${member.pin}` : ''} to clock in!
                   </td>
                 </tr>
               ) : (
@@ -384,7 +465,13 @@ export const ClientDashboard: React.FC = () => {
                     <td className="py-3 pl-6 pr-3 font-mono font-bold text-slate-900 dark:text-white">{rec.date}</td>
                     <td className="px-3 py-3 font-mono text-emerald-700 dark:text-emerald-400 font-bold">{rec.checkInTime || '-'}</td>
                     <td className="px-3 py-3 font-mono text-slate-600 dark:text-slate-300">{rec.checkOutTime || 'In Session'}</td>
-                    <td className="px-3 py-3 font-semibold">{rec.durationMinutes ? `${rec.durationMinutes} mins` : '-'}</td>
+                    <td className="px-3 py-3 font-semibold font-mono">
+                      {rec.durationSeconds
+                        ? `${formatDurationCompact(rec.durationSeconds)} (${formatHoursDecimal(rec.durationSeconds, rec.durationMinutes)})`
+                        : rec.durationMinutes
+                        ? `${rec.durationMinutes} mins`
+                        : 'Live'}
+                    </td>
                     <td className="px-3 py-3 text-slate-600 dark:text-slate-300">{rec.workoutType || 'Gym Session'}</td>
                     <td className="py-3 pl-3 pr-6">
                       <span
@@ -467,11 +554,11 @@ export const ClientDashboard: React.FC = () => {
                     Personalised QR Pass & PIN Active
                   </h3>
                   <span className="rounded-full bg-[#8CE024] px-2.5 py-0.2 text-[10px] font-black text-[#0B2A20] font-mono">
-                    PIN: {member.pin || '4829'}
+                    PIN: {member.pin || '—'}
                   </span>
                 </div>
                 <p className="text-xs text-emerald-200/80 mt-0.5">
-                  Use your encrypted QR code or 4-digit PIN ({member.pin || '4829'}) at the gate to clock in and clock out.
+                  Use your encrypted QR code{member.pin ? ` or 4-digit PIN (${member.pin})` : ''} at the gate to clock in and clock out.
                 </p>
               </div>
             </div>
@@ -533,15 +620,18 @@ export const ClientDashboard: React.FC = () => {
               <div className="my-3">
                 <div className="flex items-baseline justify-between">
                   <span className="text-2xl font-black text-slate-900 dark:text-slate-100">
-                    {28 - Math.min(28, member.daysRemaining)} / 28 Days
+                    {liveStats.daysPresent} / {liveStats.totalCycleDays} Days
                   </span>
                   <span className="text-xs font-bold text-[#15803D] dark:text-[#82C326]">
-                    {member.daysRemaining} Days Remaining
+                    {liveStats.daysRemaining} Days Remaining
                   </span>
                 </div>
 
                 <div className="mt-2 h-3 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                  <div className="h-full rounded-full bg-[#15803D] dark:bg-[#82C326] w-[64%]"></div>
+                  <div
+                    className="h-full rounded-full bg-[#15803D] dark:bg-[#82C326] transition-all"
+                    style={{ width: `${Math.min(100, liveStats.cycleProgressPercent)}%` }}
+                  ></div>
                 </div>
               </div>
 
@@ -555,7 +645,7 @@ export const ClientDashboard: React.FC = () => {
             <div className="rounded-2xl border border-orange-200/60 dark:border-orange-800/40 bg-linear-to-br from-white to-orange-50/30 dark:from-slate-900 dark:to-orange-950/20 p-5 shadow-xs flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Workout Streak
+                  Workout Streak &amp; Hours
                 </span>
                 <div className="rounded-full bg-orange-500 p-1.5 text-white shadow-xs">
                   <Flame className="h-4 w-4 animate-bounce" />
@@ -567,13 +657,15 @@ export const ClientDashboard: React.FC = () => {
                   🔥 {member.workoutStreak} Days
                 </p>
                 <p className="text-xs font-bold text-orange-600 dark:text-orange-400 mt-1">
-                  Consistency Champion!
+                  Today: {formatHoursDecimal(liveStats.todaySecondsLogged)} • Total: {formatHoursDecimal(liveStats.totalSecondsLogged)}
                 </p>
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 border-t border-orange-100 dark:border-orange-900/40 pt-3">
-                <span>Body Fat: {member.bodyFat ?? 17.8}%</span>
-                <span className="font-bold text-orange-700 dark:text-orange-300">Muscle: {member.muscleMass ?? 39.4} kg</span>
+                <span>Body Fat: {member.bodyFat !== undefined ? `${member.bodyFat}%` : '—'}</span>
+                <span className="font-bold text-orange-700 dark:text-orange-300">
+                  Muscle: {member.muscleMass !== undefined ? `${member.muscleMass} kg` : '—'}
+                </span>
               </div>
             </div>
 
@@ -584,7 +676,7 @@ export const ClientDashboard: React.FC = () => {
                   Attendance Rate
                 </span>
                 <span className="rounded bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 text-xs font-bold text-[#15803D] dark:text-[#82C326]">
-                  {member.monthlyAttendanceRate}%
+                  {liveStats.attendanceRatePercent}%
                 </span>
               </div>
 
@@ -599,21 +691,21 @@ export const ClientDashboard: React.FC = () => {
                       stroke="#15803D"
                       strokeWidth="10"
                       strokeDasharray="238.7"
-                      strokeDashoffset="45"
+                      strokeDashoffset={attendanceDashOffset}
                       strokeLinecap="round"
                       fill="none"
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-xl font-black text-slate-900 dark:text-slate-100">{member.monthlyAttendanceRate}%</span>
-                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500">Monthly</span>
+                    <span className="text-xl font-black text-slate-900 dark:text-slate-100">{liveStats.attendanceRatePercent}%</span>
+                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500">Cycle</span>
                   </div>
                 </div>
               </div>
 
               <div className="flex justify-around text-xs border-t border-slate-100 dark:border-slate-800 pt-2 font-medium text-slate-600 dark:text-slate-300">
-                <span>Clock Logs: <strong className="text-[#15803D] dark:text-[#82C326]">{memberClockHistory.length}</strong></span>
-                <span>BMI: <strong className="text-blue-600 dark:text-blue-400">{member.bmi ?? 24.1}</strong></span>
+                <span>Days Present: <strong className="text-[#15803D] dark:text-[#82C326]">{liveStats.daysPresent}</strong></span>
+                <span>BMI: <strong className="text-blue-600 dark:text-blue-400">{member.bmi ?? '—'}</strong></span>
               </div>
             </div>
           </div>
@@ -624,23 +716,33 @@ export const ClientDashboard: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Dumbbell className="h-5 w-5 text-[#15803D] dark:text-[#82C326]" />
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">Next Workout Session</h3>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">Latest Assigned Workout</h3>
                 </div>
                 <span className="rounded-full bg-blue-100 dark:bg-blue-950/60 px-2.5 py-0.5 text-xs font-bold text-blue-700 dark:text-blue-300">
-                  Tomorrow 7:00 AM
+                  {memberWorkouts[0] ? `${memberWorkouts[0].date} ${memberWorkouts[0].time}` : 'Awaiting Coach'}
                 </span>
               </div>
 
               <div className="mt-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-4">
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Lower Body Strength & Posterior Chain</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Personal Trainer: <strong className="text-slate-800 dark:text-slate-200">{member.trainerName || 'John Doe'}</strong> • Studio A (60 mins)
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  <span className="rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-1">Squats 4×8</span>
-                  <span className="rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-1">RDLs 4×10</span>
-                  <span className="rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-1">Bulgarian Splits 3×10</span>
-                </div>
+                {memberWorkouts[0] ? (
+                  <>
+                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{memberWorkouts[0].title}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      Personal Coach: <strong className="text-slate-800 dark:text-slate-200">{memberWorkouts[0].trainerName}</strong> • {memberWorkouts[0].durationMinutes} mins
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      {memberWorkouts[0].exercises.map((ex, i) => (
+                        <span key={i} className="rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-1">
+                          {ex.name} {ex.sets}×{ex.reps}
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Your coach ({member.trainerName || 'TakeHealth Coach'}) will assign workout splits here once your program begins.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -671,7 +773,7 @@ export const ClientDashboard: React.FC = () => {
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500 dark:text-slate-400">Member ID / PIN:</span>
                   <strong className="text-slate-800 dark:text-slate-200 font-mono">
-                    {member.memberNumber} • PIN {member.pin || '4829'}
+                    {member.memberNumber}{member.pin ? ` • PIN ${member.pin}` : ''}
                   </strong>
                 </div>
               </div>
@@ -711,29 +813,35 @@ export const ClientDashboard: React.FC = () => {
               </div>
               <span className="rounded-full bg-amber-100 dark:bg-amber-950/60 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1">
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>{achievements.length} Unlocked</span>
+                <span>{memberAchievements.length} Unlocked</span>
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-              {achievements.map(ach => (
-                <div
-                  key={ach.id}
-                  className="group flex flex-col items-center text-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 p-4 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-white dark:hover:bg-slate-800 hover:shadow-md transition-all"
-                >
-                  <span className="text-3xl mb-2 transition-transform group-hover:scale-125">
-                    {ach.icon}
-                  </span>
-                  <h4 className="text-xs font-extrabold text-slate-900 dark:text-slate-100">{ach.title}</h4>
-                  <p className="mt-1 text-[11px] leading-tight text-slate-500 dark:text-slate-400 line-clamp-2">
-                    {ach.description}
-                  </p>
-                  <span className="mt-2 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 font-mono">
-                    {ach.earnedDate}
-                  </span>
-                </div>
-              ))}
-            </div>
+            {memberAchievements.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">
+                Clock in for your first session to unlock your first achievement badge!
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+                {memberAchievements.map(ach => (
+                  <div
+                    key={ach.id}
+                    className="group flex flex-col items-center text-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 p-4 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-white dark:hover:bg-slate-800 hover:shadow-md transition-all"
+                  >
+                    <span className="text-3xl mb-2 transition-transform group-hover:scale-125">
+                      {ach.icon}
+                    </span>
+                    <h4 className="text-xs font-extrabold text-slate-900 dark:text-slate-100">{ach.title}</h4>
+                    <p className="mt-1 text-[11px] leading-tight text-slate-500 dark:text-slate-400 line-clamp-2">
+                      {ach.description}
+                    </p>
+                    <span className="mt-2 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 font-mono">
+                      {ach.earnedDate}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </>
       )}

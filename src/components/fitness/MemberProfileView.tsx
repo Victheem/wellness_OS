@@ -1,20 +1,24 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TakeHealthLogo } from '../common/TakeHealthLogo';
+import { UserAvatar } from '../common/UserAvatar';
+import { FitnessAssessmentSummaryView } from './ClientOnboardingAssessmentForm';
+import { AFitStaffMeasurementsPanel } from '../../modules/AFitHealthIntegration';
+import {
+  calculateAge,
+  computeLiveMemberStats,
+  formatDurationCompact,
+  formatHoursDecimal
+} from '../../utils/attendanceUtils';
 import {
   User,
-  CreditCard,
   Flame,
   CalendarCheck,
-  Dumbbell,
-  FileText,
   Activity,
-  Award,
   ChevronLeft,
   QrCode,
   RefreshCw,
   Edit,
-  MoreVertical,
   CheckCircle2,
   Clock,
   HeartPulse,
@@ -35,31 +39,30 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
     setSelectedMemberId,
     cycles,
     plans,
+    metrics,
     renewMembership,
-    checkInMember,
-    checkOutMember,
     attendance,
     workouts
   } = useApp();
 
-  const activeId = memberId || selectedMemberId || 'mem-victor';
+  const activeId = memberId || selectedMemberId || members[0]?.id;
   const member = members.find(m => m.id === activeId || m.memberNumber === activeId) || members[0];
 
   const [activeTab, setActiveTab] = useState<
-    'Overview' | 'Measurements' | 'Workouts' | 'Attendance' | 'Payments' | 'Cycles'
+    'Overview' | 'Assessment' | 'Measurements' | 'Workouts' | 'Attendance' | 'Payments' | 'Cycles'
   >('Overview');
 
   const [showRenewalModal, setShowRenewalModal] = useState(false);
-  const [selectedPlanId, setSelectedPlanId] = useState(member?.currentPlanId || 'plan-premium');
+  const [selectedPlanId, setSelectedPlanId] = useState(member?.currentPlanId || plans[0]?.id || 'plan-premium');
   const [discountAmount, setDiscountAmount] = useState(0);
   const [renewalNotes, setRenewalNotes] = useState('');
 
   if (!member) {
     return (
       <div className="p-8 text-center">
-        <p className="text-slate-500 font-semibold">Member profile not found.</p>
+        <p className="text-slate-500 font-semibold">No registered client profile selected yet.</p>
         {onBack && (
-          <button onClick={onBack} className="mt-4 text-xs font-bold text-[#15803D]">
+          <button onClick={onBack} className="mt-4 text-xs font-bold text-[#15803D] cursor-pointer">
             ← Return to directory
           </button>
         )}
@@ -67,8 +70,29 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
     );
   }
 
-  // Get member's cycles
+  const liveStats = computeLiveMemberStats(member, attendance, cycles, metrics);
+  const ageLabel = calculateAge(member.dob);
   const memberCycles = cycles.filter(c => c.memberId === member.id);
+  const memberAttendance = attendance.filter(
+    a => a.memberId === member.id || a.memberNumber === member.memberNumber
+  );
+  const memberWorkouts = workouts.filter(
+    w => w.memberId === member.id || w.memberName.toLowerCase() === member.fullName.toLowerCase()
+  );
+  const currentMonthLabel = new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  const circleCircumference = 238.7;
+  const elapsedOffset = Number(
+    (circleCircumference * (1 - Math.min(100, liveStats.cycleProgressPercent) / 100)).toFixed(1)
+  );
+  const attendanceOffset = Number(
+    (circleCircumference * (1 - Math.min(100, liveStats.attendanceRatePercent) / 100)).toFixed(1)
+  );
+  const avgSecondsPerActiveDay =
+    liveStats.dailyBreakdown.length > 0
+      ? Math.round(liveStats.totalSecondsLogged / liveStats.dailyBreakdown.length)
+      : 0;
+
+
 
   const handleRenewSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,10 +139,11 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
           <div className="relative">
-            <img
+            <UserAvatar
               src={member.profilePhoto}
-              alt={member.fullName}
-              className="h-20 w-20 rounded-2xl object-cover ring-4 ring-emerald-500/30"
+              name={member.fullName}
+              className="h-20 w-20 rounded-2xl ring-4 ring-emerald-500/30"
+              textClassName="text-2xl"
             />
             <span className="absolute -bottom-1 -right-1 rounded-full bg-[#15803D] p-1 text-white ring-2 ring-white">
               <CheckCircle2 className="h-3.5 w-3.5" />
@@ -145,15 +170,15 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
             <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs font-semibold text-slate-600">
               <div className="flex items-center gap-1.5">
                 <CalendarCheck className="h-4 w-4 text-slate-400" />
-                <span>28 Years</span>
+                <span>{ageLabel !== null ? `${ageLabel} yrs` : member.dob || 'DOB not set'}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <User className="h-4 w-4 text-slate-400" />
-                <span>{member.gender}</span>
+                <span>{member.gender}{member.maritalStatus ? ` • ${member.maritalStatus}` : ''}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <Activity className="h-4 w-4 text-slate-400" />
-                <span>{member.height}</span>
+                <span>{member.height || 'Height —'}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <Scale className="h-4 w-4 text-slate-400" />
@@ -163,6 +188,11 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
                 <HeartPulse className="h-4 w-4 text-rose-500" />
                 <span>Blood Group {member.bloodGroup}</span>
               </div>
+              {member.nin && (
+                <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
+                  <span>NIN: {member.nin}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -172,26 +202,45 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
             <span className="text-[10px] font-mono font-bold text-slate-500 mt-1">
               {member.memberNumber}
             </span>
+            {member.pin && (
+              <span className="text-[10px] font-mono font-black text-[#15803D]">
+                PIN: {member.pin}
+              </span>
+            )}
           </div>
         </div>
 
         {/* Tabs Bar */}
         <div className="mt-6 flex overflow-x-auto border-b border-slate-200 gap-6 text-xs font-bold">
-          {(['Overview', 'Measurements', 'Workouts', 'Attendance', 'Payments', 'Cycles'] as const).map(tab => (
+          {(['Overview', 'Assessment', 'Measurements', 'Workouts', 'Attendance', 'Payments', 'Cycles'] as const).map(tab => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`pb-3 transition-colors shrink-0 ${
+              className={`pb-3 transition-colors shrink-0 cursor-pointer ${
                 activeTab === tab
                   ? 'border-b-2 border-[#15803D] text-[#15803D]'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              {tab === 'Cycles' ? `Membership Cycles (${memberCycles.length})` : tab}
+              {tab === 'Cycles'
+                ? `Membership Cycles (${memberCycles.length})`
+                : tab === 'Assessment'
+                ? 'Assessment Form'
+                : tab}
             </button>
           ))}
         </div>
       </div>
+
+      {/* Tab: Onboarding Fitness Test & Assessment Form */}
+      {activeTab === 'Assessment' && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <FitnessAssessmentSummaryView
+            assessment={member.fitnessAssessment}
+            memberName={member.fullName}
+          />
+        </div>
+      )}
 
       {/* Tab: Overview (Direct prototype reproduction) */}
       {activeTab === 'Overview' && (
@@ -204,7 +253,7 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
                   Membership Overview
                 </h3>
                 <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
-                  28 Days Cycle
+                  {liveStats.totalCycleDays} Days Cycle
                 </span>
               </div>
 
@@ -219,15 +268,17 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
                       r="38"
                       stroke="#15803D"
                       strokeWidth="10"
-                      strokeDasharray="238.7"
-                      strokeDashoffset="86"
+                      strokeDasharray={circleCircumference}
+                      strokeDashoffset={elapsedOffset}
                       strokeLinecap="round"
                       fill="none"
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-lg font-black text-slate-900">18 / 28</span>
-                    <span className="text-[10px] font-bold text-slate-400">Days</span>
+                    <span className="text-lg font-black text-slate-900">
+                      {liveStats.daysPresent} / {liveStats.totalCycleDays}
+                    </span>
+                    <span className="text-[10px] font-bold text-slate-400">Days Present</span>
                   </div>
                 </div>
               </div>
@@ -235,14 +286,17 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
               {/* Progress bar */}
               <div className="space-y-1.5">
                 <div className="flex justify-between text-xs font-bold">
-                  <span className="text-[#15803D]">{member.daysRemaining} Days Remaining</span>
-                  <span className="text-slate-400">64% elapsed</span>
+                  <span className="text-[#15803D]">{liveStats.daysRemaining} Days Remaining</span>
+                  <span className="text-slate-400">{liveStats.cycleProgressPercent}% used</span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                  <div className="h-full rounded-full bg-[#15803D] w-[64%]"></div>
+                  <div
+                    className="h-full rounded-full bg-[#15803D] transition-all"
+                    style={{ width: `${Math.min(100, liveStats.cycleProgressPercent)}%` }}
+                  ></div>
                 </div>
                 <p className="text-[11px] text-slate-400 text-center pt-1">
-                  Next renewal: <strong className="text-slate-700">28 May 2025</strong>
+                  Next renewal: <strong className="text-slate-700">{member.nextRenewalDate}</strong>
                 </p>
               </div>
             </div>
@@ -251,7 +305,7 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Workout Streak
+                  Workout Streak &amp; Hours
                 </h3>
                 <span className="rounded-full bg-orange-100 p-1.5 text-orange-600">
                   <Flame className="h-4 w-4" />
@@ -260,9 +314,11 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
 
               <div className="my-3 text-center">
                 <div className="inline-flex items-center gap-2">
-                  <span className="text-3xl font-black text-slate-900">🔥 8 Days</span>
+                  <span className="text-3xl font-black text-slate-900">🔥 {member.workoutStreak} Days</span>
                 </div>
-                <p className="text-xs font-bold text-orange-600 mt-1">Keep it up!</p>
+                <p className="text-xs font-bold text-orange-600 mt-1">
+                  Today: {formatHoursDecimal(liveStats.todaySecondsLogged)} • Total: {formatHoursDecimal(liveStats.totalSecondsLogged)}
+                </p>
               </div>
 
               {/* Wave Graphic */}
@@ -281,7 +337,7 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
               </div>
 
               <p className="text-[11px] text-slate-400 text-center">
-                Personal best streak: <strong>14 Days</strong>
+                Avg/day: <strong>{formatHoursDecimal(avgSecondsPerActiveDay)}</strong>
               </p>
             </div>
 
@@ -292,7 +348,7 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
                   Attendance
                 </h3>
                 <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
-                  May 2025
+                  {currentMonthLabel}
                 </span>
               </div>
 
@@ -307,15 +363,15 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
                       r="38"
                       stroke="#15803D"
                       strokeWidth="10"
-                      strokeDasharray="238.7"
-                      strokeDashoffset="45"
+                      strokeDasharray={circleCircumference}
+                      strokeDashoffset={attendanceOffset}
                       strokeLinecap="round"
                       fill="none"
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-lg font-black text-slate-900">81%</span>
-                    <span className="text-[9px] font-bold text-slate-400">This Month</span>
+                    <span className="text-lg font-black text-slate-900">{liveStats.attendanceRatePercent}%</span>
+                    <span className="text-[9px] font-bold text-slate-400">Cycle Rate</span>
                   </div>
                 </div>
               </div>
@@ -324,15 +380,15 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
               <div className="flex justify-around text-xs border-t border-slate-100 pt-2 font-medium">
                 <div className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-[#15803D]" />
-                  <span>Present: <strong>22</strong></span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-rose-500" />
-                  <span>Absent: <strong>4</strong></span>
+                  <span>Present: <strong>{liveStats.daysPresent}</strong></span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-blue-500" />
-                  <span>Holiday: <strong>1</strong></span>
+                  <span>Sessions: <strong>{liveStats.totalSessions}</strong></span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  <span>Left: <strong>{liveStats.daysRemaining}d</strong></span>
                 </div>
               </div>
             </div>
@@ -345,8 +401,8 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
                 <User className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-[11px] font-bold text-slate-400 uppercase">Trainer</p>
-                <p className="text-xs font-bold text-slate-900">{member.trainerName || 'John Doe'}</p>
+                <p className="text-[11px] font-bold text-slate-400 uppercase">Assigned Coach</p>
+                <p className="text-xs font-bold text-slate-900">{member.trainerName || 'Unassigned'}</p>
               </div>
             </div>
 
@@ -356,7 +412,7 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
               </div>
               <div>
                 <p className="text-[11px] font-bold text-slate-400 uppercase">Joined On</p>
-                <p className="text-xs font-bold text-slate-900">20 Apr 2025</p>
+                <p className="text-xs font-bold text-slate-900">{member.joinedDate}</p>
               </div>
             </div>
 
@@ -365,8 +421,12 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
                 <Clock className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-[11px] font-bold text-slate-400 uppercase">Last Check-in</p>
-                <p className="text-xs font-bold text-slate-900">Today, 10:15 AM</p>
+                <p className="text-[11px] font-bold text-slate-400 uppercase">Last Clock In / Out</p>
+                <p className="text-xs font-bold text-slate-900">
+                  {member.lastCheckInTime
+                    ? `${member.lastCheckInTime}${member.lastCheckOutTime && !member.isCurrentlyCheckedIn ? ` → ${member.lastCheckOutTime}` : ''}`
+                    : 'No check-in yet'}
+                </p>
               </div>
             </div>
 
@@ -376,7 +436,9 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
               </div>
               <div>
                 <p className="text-[11px] font-bold text-slate-400 uppercase">Status</p>
-                <p className="text-xs font-bold text-[#15803D]">{member.status}</p>
+                <p className="text-xs font-bold text-[#15803D]">
+                  {member.status} {member.isCurrentlyCheckedIn ? '• In Gym' : ''}
+                </p>
               </div>
             </div>
           </div>
@@ -465,27 +527,42 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
       {/* Tab: Attendance */}
       {activeTab === 'Attendance' && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-          <h3 className="text-base font-extrabold text-slate-900">Attendance Log</h3>
-          <div className="divide-y divide-slate-100">
-            {attendance.filter(a => a.memberId === member.id).map(a => (
-              <div key={a.id} className="py-3 flex items-center justify-between text-xs">
-                <div>
-                  <p className="font-bold text-slate-800">{a.date}</p>
-                  <p className="text-slate-500">
-                    Checked in: {a.checkInTime} • {a.workoutType || 'Gym Session'}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                    Present
-                  </span>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    {a.durationMinutes ? `${a.durationMinutes} mins` : 'Active'}
-                  </p>
-                </div>
-              </div>
-            ))}
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-extrabold text-slate-900">Attendance &amp; Daily Hours Log</h3>
+            <span className="text-xs font-bold text-[#15803D]">
+              {liveStats.daysPresent} Days Present • {formatHoursDecimal(liveStats.totalSecondsLogged)} Total
+            </span>
           </div>
+          {memberAttendance.length === 0 ? (
+            <p className="text-xs text-slate-400 py-6 text-center">No clock-in records logged yet.</p>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {memberAttendance.map(a => (
+                <div key={a.id} className="py-3 flex items-center justify-between text-xs">
+                  <div>
+                    <p className="font-bold text-slate-800">{a.date}</p>
+                    <p className="text-slate-500">
+                      Time In: <strong className="font-mono text-slate-700">{a.checkInTime}</strong>
+                      {' • '}
+                      Time Out: <strong className="font-mono text-slate-700">{a.checkOutTime || 'In Session'}</strong>
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      Present
+                    </span>
+                    <p className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                      {a.durationSeconds
+                        ? `${formatDurationCompact(a.durationSeconds)} (${formatHoursDecimal(a.durationSeconds, a.durationMinutes)})`
+                        : a.durationMinutes
+                        ? `${a.durationMinutes} mins`
+                        : 'Active'}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -493,52 +570,64 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({ memberId, 
       {activeTab === 'Workouts' && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
           <h3 className="text-base font-extrabold text-slate-900">Prescribed Workout Sessions</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {workouts.map(w => (
-              <div key={w.id} className="rounded-2xl border border-slate-200 p-4 bg-slate-50/50">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-900">{w.title}</h4>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${w.completed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                    {w.completed ? 'Completed' : 'Upcoming'}
-                  </span>
+          {memberWorkouts.length === 0 ? (
+            <p className="text-xs text-slate-400 py-6 text-center">No workout sessions logged yet.</p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {memberWorkouts.map(w => (
+                <div key={w.id} className="rounded-2xl border border-slate-200 p-4 bg-slate-50/50">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-slate-900">{w.title}</h4>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${w.completed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {w.completed ? 'Completed' : 'Upcoming'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">{w.date} at {w.time} • Coach: {w.trainerName}</p>
+                  <div className="mt-3 space-y-1.5 border-t border-slate-200 pt-2 text-xs">
+                    {w.exercises.map((e, idx) => (
+                      <div key={idx} className="flex justify-between">
+                        <span className="text-slate-700 font-medium">{e.name}</span>
+                        <span className="font-bold text-slate-900">{e.sets} × {e.reps} {e.weight ? `(${e.weight})` : ''}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <p className="text-xs text-slate-500 mt-1">{w.date} at {w.time} • Trainer: {w.trainerName}</p>
-                <div className="mt-3 space-y-1.5 border-t border-slate-200 pt-2 text-xs">
-                  {w.exercises.map((e, idx) => (
-                    <div key={idx} className="flex justify-between">
-                      <span className="text-slate-700 font-medium">{e.name}</span>
-                      <span className="font-bold text-slate-900">{e.sets} × {e.reps} ({e.weight})</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {/* Tab: Measurements */}
       {activeTab === 'Measurements' && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-          <h3 className="text-base font-extrabold text-slate-900">Body Composition Metrics</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="rounded-xl bg-slate-50 p-3">
-              <span className="text-xs text-slate-400">Current Weight</span>
-              <p className="text-xl font-black text-slate-900">{member.currentWeight} kg</p>
-            </div>
-            <div className="rounded-xl bg-slate-50 p-3">
-              <span className="text-xs text-slate-400">Target Weight</span>
-              <p className="text-xl font-black text-slate-900">{member.targetWeight} kg</p>
-            </div>
-            <div className="rounded-xl bg-slate-50 p-3">
-              <span className="text-xs text-slate-400">Est. Body Fat</span>
-              <p className="text-xl font-black text-slate-900">16.0%</p>
-            </div>
-            <div className="rounded-xl bg-slate-50 p-3">
-              <span className="text-xs text-slate-400">Skeletal Muscle</span>
-              <p className="text-xl font-black text-slate-900">43.0 kg</p>
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+            <h3 className="text-base font-extrabold text-slate-900">Body Composition Metrics</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="rounded-xl bg-slate-50 p-3">
+                <span className="text-xs text-slate-400">Current Weight</span>
+                <p className="text-xl font-black text-slate-900">{member.currentWeight} kg</p>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3">
+                <span className="text-xs text-slate-400">Target Weight</span>
+                <p className="text-xl font-black text-slate-900">{member.targetWeight} kg</p>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3">
+                <span className="text-xs text-slate-400">Body Fat %</span>
+                <p className="text-xl font-black text-slate-900">{member.bodyFat !== undefined ? `${member.bodyFat}%` : '—'}</p>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-3">
+                <span className="text-xs text-slate-400">Skeletal Muscle</span>
+                <p className="text-xl font-black text-slate-900">{member.muscleMass !== undefined ? `${member.muscleMass} kg` : '—'}</p>
+              </div>
             </div>
           </div>
+
+          <AFitStaffMeasurementsPanel
+            memberId={member.id}
+            memberNumber={member.memberNumber}
+            memberName={member.fullName}
+          />
         </div>
       )}
 

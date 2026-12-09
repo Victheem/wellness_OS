@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TakeHealthLogo } from '../common/TakeHealthLogo';
+import { UserAvatar } from '../common/UserAvatar';
 import {
   Menu,
   Search,
@@ -8,13 +9,11 @@ import {
   Bell,
   Calendar,
   ChevronDown,
-  User,
   Shield,
   QrCode,
   UserPlus,
   FilePlus,
   Receipt,
-  Sparkles,
   Compass,
   LogOut,
   Sun,
@@ -22,14 +21,10 @@ import {
 } from 'lucide-react';
 
 interface HeaderProps {
-  onOpenRoleSwitcher: () => void;
   onOpenNotifications: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({
-  onOpenRoleSwitcher,
-  onOpenNotifications
-}) => {
+export const Header: React.FC<HeaderProps> = ({ onOpenNotifications }) => {
   const {
     currentUser,
     members,
@@ -40,6 +35,7 @@ export const Header: React.FC<HeaderProps> = ({
     setIsStaffQrModalOpen,
     setSelectedMemberId,
     setActiveView,
+    logout,
     notifications,
     isDarkMode,
     toggleDarkMode
@@ -48,10 +44,31 @@ export const Header: React.FC<HeaderProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [showQuickDropdown, setShowQuickDropdown] = useState(false);
+  const [todayLabel, setTodayLabel] = useState(() =>
+    new Date().toLocaleDateString('en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    })
+  );
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTodayLabel(
+        new Date().toLocaleDateString('en-GB', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric'
+        })
+      );
+    }, 60000);
+    return () => clearInterval(interval);
+  }, []);
 
   const unreadNotifs = notifications.filter(n => !n.read).length;
 
-  // Filtered search items
   const matchedMembers = searchQuery.trim()
     ? members.filter(
         m =>
@@ -77,7 +94,7 @@ export const Header: React.FC<HeaderProps> = ({
     setIsSearchFocused(false);
   };
 
-  const handleSelectRequest = (reqId: string) => {
+  const handleSelectRequest = () => {
     setActiveView('requests');
     setSearchQuery('');
     setIsSearchFocused(false);
@@ -110,7 +127,7 @@ export const Header: React.FC<HeaderProps> = ({
               onChange={e => setSearchQuery(e.target.value)}
               onFocus={() => setIsSearchFocused(true)}
               onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
-              placeholder="Search members, invoices, workouts..."
+              placeholder="Search members, requests, records..."
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/80 py-2 pl-10 pr-4 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 transition-all focus:border-[#15803D] dark:focus:border-[#82C326] focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-[#8CE024]/30"
             />
           </div>
@@ -136,11 +153,7 @@ export const Header: React.FC<HeaderProps> = ({
                           className="flex cursor-pointer items-center justify-between rounded-lg p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors"
                         >
                           <div className="flex items-center gap-2">
-                            <img
-                              src={m.profilePhoto}
-                              alt={m.fullName}
-                              className="h-7 w-7 rounded-full object-cover"
-                            />
+                            <UserAvatar name={m.fullName} src={m.profilePhoto} sizeClass="h-7 w-7 text-[10px]" />
                             <div>
                               <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{m.fullName}</p>
                               <p className="text-[11px] text-slate-500">{m.memberNumber} • {m.currentPlanName}</p>
@@ -168,7 +181,7 @@ export const Header: React.FC<HeaderProps> = ({
                       {matchedRequests.slice(0, 3).map(r => (
                         <div
                           key={r.id}
-                          onMouseDown={() => handleSelectRequest(r.id)}
+                          onMouseDown={handleSelectRequest}
                           className="flex cursor-pointer items-center justify-between rounded-lg p-2 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors"
                         >
                           <div>
@@ -191,11 +204,10 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 sm:gap-3">
-        {/* Date Selector Badge */}
+        {/* Live Current Date */}
         <div className="hidden xl:flex items-center gap-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
           <Calendar className="h-3.5 w-3.5 text-[#15803D] dark:text-[#82C326]" />
-          <span>Sunday, 18 May 2025</span>
-          <ChevronDown className="h-3 w-3 text-slate-400" />
+          <span>{todayLabel}</span>
         </div>
 
         {/* Dark Mode Toggle */}
@@ -239,92 +251,88 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="hidden md:inline">Front Gate</span>
         </button>
 
-        {/* Role Switcher Pill Indicator */}
-        <button
-          onClick={onOpenRoleSwitcher}
-          className="flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/90 dark:bg-emerald-950/60 px-2.5 py-1.5 text-xs font-bold text-[#15803D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/80 transition-colors shadow-xs"
-          title="Switch role view to test all experiences"
+        {/* Authenticated Role Badge */}
+        <div
+          className="hidden sm:flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/90 dark:bg-emerald-950/60 px-2.5 py-1.5 text-xs font-bold text-[#15803D] dark:text-emerald-300"
+          title={`Signed in as ${currentUser.email}`}
         >
           <Shield className="h-3.5 w-3.5 text-[#8CE024] fill-[#8CE024]" />
-          <span className="hidden sm:inline capitalize">
-            {currentUser.role.replace('_', ' ')}
-          </span>
-          <span className="rounded-full bg-[#15803D] px-1.5 py-0.2 text-[9px] text-white">
-            Switch
-          </span>
-        </button>
+          <span className="capitalize">{currentUser.role.replace('_', ' ')}</span>
+        </div>
 
         {/* Log Out Button */}
         <button
-          onClick={() => setActiveView('login')}
-          className="hidden sm:flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-rose-200 dark:hover:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-all shadow-xs"
-          title="Sign Out / Switch to Login Gateway"
+          onClick={() => void logout()}
+          className="hidden sm:flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-rose-200 dark:hover:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-all shadow-xs cursor-pointer"
+          title="Sign Out"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">Logout</span>
         </button>
 
         {/* Quick Action Button & Menu */}
-        <div className="relative">
-          <button
-            onClick={() => setShowQuickDropdown(prev => !prev)}
-            className="flex items-center gap-1.5 rounded-xl bg-[#15803D] px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm shadow-emerald-700/20 hover:bg-[#166534] transition-all"
-          >
-            <Plus className="h-4 w-4 text-[#8CE024]" />
-            <span className="hidden sm:inline">Quick Action</span>
-            <ChevronDown className="h-3.5 w-3.5 opacity-80" />
-          </button>
-
-          {showQuickDropdown && (
-            <div
-              className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl z-50"
-              onClick={() => setShowQuickDropdown(false)}
+        {currentUser.role !== 'member' && (
+          <div className="relative">
+            <button
+              onClick={() => setShowQuickDropdown(prev => !prev)}
+              className="flex items-center gap-1.5 rounded-xl bg-[#15803D] px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm shadow-emerald-700/20 hover:bg-[#166534] transition-all cursor-pointer"
             >
-              <button
-                onClick={() => setIsCheckInOutModalOpen(true)}
-                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-[#15803D] dark:hover:text-[#82C326]"
+              <Plus className="h-4 w-4 text-[#8CE024]" />
+              <span className="hidden sm:inline">Quick Action</span>
+              <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+            </button>
+
+            {showQuickDropdown && (
+              <div
+                className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl z-50"
+                onClick={() => setShowQuickDropdown(false)}
               >
-                <QrCode className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
-                <span>QR Check-In / Check-Out</span>
-              </button>
-              <button
-                onClick={() => {
-                  setActiveView('clients');
-                  setIsQuickActionModalOpen(true);
-                }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-[#15803D] dark:hover:text-[#82C326]"
-              >
-                <UserPlus className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
-                <span>Register New Member</span>
-              </button>
-              <button
-                onClick={() => {
-                  setActiveView('requests');
-                  setIsQuickActionModalOpen(true);
-                }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-[#15803D] dark:hover:text-[#82C326]"
-              >
-                <FilePlus className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
-                <span>Create Service Request</span>
-              </button>
-              <button
-                onClick={() => {
-                  setActiveView('expenses');
-                  setIsQuickActionModalOpen(true);
-                }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-[#15803D] dark:hover:text-[#82C326]"
-              >
-                <Receipt className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
-                <span>Submit Expense Claim</span>
-              </button>
-            </div>
-          )}
-        </div>
+                <button
+                  onClick={() => setIsCheckInOutModalOpen(true)}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-[#15803D] dark:hover:text-[#82C326]"
+                >
+                  <QrCode className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
+                  <span>QR Check-In / Check-Out</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveView('clients');
+                    setIsQuickActionModalOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-[#15803D] dark:hover:text-[#82C326]"
+                >
+                  <UserPlus className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
+                  <span>Register New Member</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveView('requests');
+                    setIsQuickActionModalOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-[#15803D] dark:hover:text-[#82C326]"
+                >
+                  <FilePlus className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
+                  <span>Create Service Request</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveView('expenses');
+                    setIsQuickActionModalOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 hover:text-[#15803D] dark:hover:text-[#82C326]"
+                >
+                  <Receipt className="h-4 w-4 text-[#15803D] dark:text-[#82C326]" />
+                  <span>Submit Expense Claim</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Notifications Bell */}
         <button
           onClick={onOpenNotifications}
-          className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-600 dark:text-slate-300 hover:border-emerald-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+          className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-600 dark:text-slate-300 hover:border-emerald-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
           aria-label="Notifications"
         >
           <Bell className="h-4.5 w-4.5" />
@@ -337,18 +345,15 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* User Avatar */}
         <div
-          onClick={onOpenRoleSwitcher}
-          className="flex cursor-pointer items-center gap-2 rounded-xl p-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          className="flex items-center gap-2 rounded-xl p-1"
+          title={`${currentUser.name} (${currentUser.email})`}
         >
-          <img
-            src={
-              currentUser.avatarUrl ||
-              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=128&q=80'
-            }
-            alt={currentUser.name}
-            className="h-8 w-8 rounded-full object-cover ring-2 ring-emerald-600/30"
+          <UserAvatar
+            name={currentUser.name}
+            src={currentUser.avatarUrl}
+            sizeClass="h-8 w-8 text-xs"
+            className="ring-2 ring-emerald-600/30"
           />
-          <ChevronDown className="h-3 w-3 text-slate-400 hidden sm:block" />
         </div>
       </div>
     </header>

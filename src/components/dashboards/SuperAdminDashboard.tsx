@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { UserAvatar } from '../common/UserAvatar';
+import { getLocalDateStr } from '../../utils/attendanceUtils';
 import {
   Users,
   Dumbbell,
@@ -8,20 +10,7 @@ import {
   Calendar,
   Clock,
   TrendingUp,
-  ChevronDown,
-  ArrowUpRight,
-  Flame,
-  CheckCircle2,
-  ChevronRight,
-  Sparkles,
-  ExternalLink,
-  ShieldCheck,
   RefreshCw,
-  Lock,
-  Shield,
-  Server,
-  Radio,
-  Activity,
   Crown,
   Building2,
   Receipt,
@@ -29,124 +18,230 @@ import {
   Wrench,
   FileText,
   Paperclip,
-  SlidersHorizontal
+  SlidersHorizontal,
+  UserPlus,
+  CheckCircle2,
+  Activity
 } from 'lucide-react';
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good Morning';
+  if (hour < 17) return 'Good Afternoon';
+  return 'Good Evening';
+}
+
+function formatCompactNaira(amount: number): string {
+  if (amount >= 1_000_000) return `₦${(amount / 1_000_000).toFixed(2)}M`;
+  if (amount >= 1_000) return `₦${(amount / 1_000).toFixed(1)}k`;
+  return `₦${amount.toLocaleString()}`;
+}
 
 export const SuperAdminDashboard: React.FC = () => {
   const {
+    currentUser,
+    users,
     members,
+    plans,
+    cycles,
     attendance,
     requests,
+    expenses,
+    inventory,
     reports,
+    auditLogs,
     reviewDepartmentReport,
     setActiveView,
     setSelectedMemberId,
-    setIsCheckInOutModalOpen,
-    setIsQuickActionModalOpen,
-    setIsMobileAppSimulatorOpen
+    setIsCheckInOutModalOpen
   } = useApp();
 
   const [revenueRange, setRevenueRange] = useState<'This Month' | 'Last Month' | 'Year to Date'>('This Month');
-  const [activeTabSection, setActiveTabSection] = useState<'overview' | 'traffic-heatmap' | 'trainers'>('overview');
 
-  // Stats calculation
-  const totalActiveMembers = members.length > 0 ? 418 : 0;
-  const currentlyWorkingOut = members.filter(m => m.isCurrentlyCheckedIn).length + 61; // 62
-  const checkInsToday = 126;
-  const checkOutsToday = 79;
-  const renewalsDue = 18;
+  const todayStr = getLocalDateStr();
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
 
-  // Renewals list
-  const upcomingRenewals = [
-    {
-      id: 'mem-esther',
-      name: 'Esther Bassey',
-      plan: 'Premium Plan',
-      timeLeft: '1 day left',
-      urgent: true,
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=128&q=80'
-    },
-    {
-      id: 'mem-michael',
-      name: 'Michael Okafor',
-      plan: 'Standard Plan',
-      timeLeft: '2 days left',
-      urgent: true,
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=128&q=80'
-    },
-    {
-      id: 'mem-sarah',
-      name: 'Sarah John',
-      plan: 'Premium Plan',
-      timeLeft: '3 days left',
-      urgent: false,
-      avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=128&q=80'
-    },
-    {
-      id: 'mem-david',
-      name: 'David Mark',
-      plan: 'Basic Plan',
-      timeLeft: '4 days left',
-      urgent: false,
-      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=128&q=80'
-    }
-  ];
+  // Live Member KPIs
+  const activeMembersList = useMemo(
+    () => members.filter(m => m.status === 'Active' || m.status === 'Expiring Soon'),
+    [members]
+  );
+  const totalActiveMembers = activeMembersList.length;
+  const currentlyWorkingOut = useMemo(
+    () => members.filter(m => m.isCurrentlyCheckedIn).length,
+    [members]
+  );
 
-  // Live Activity Feed
-  const recentActivities = [
-    {
-      id: 'act-1',
-      actor: 'Victor Dan',
-      action: 'Checked in',
-      time: '10:15 AM',
-      type: 'checkin',
-      icon: Users,
-      iconColor: 'bg-emerald-100 text-emerald-700'
-    },
-    {
-      id: 'act-2',
-      actor: 'Jane Eze',
-      action: 'Renewed membership',
-      time: '09:45 AM',
-      type: 'renewal',
-      icon: RefreshCw,
-      iconColor: 'bg-blue-100 text-blue-700'
-    },
-    {
-      id: 'act-3',
-      actor: 'John Doe',
-      action: 'Checked out',
-      time: '09:30 AM',
-      type: 'checkout',
-      icon: Clock,
-      iconColor: 'bg-rose-100 text-rose-700'
-    },
-    {
-      id: 'act-4',
-      actor: 'Sara Bright',
-      action: 'Payment received',
-      time: '09:20 AM',
-      type: 'payment',
-      icon: CreditCard,
-      iconColor: 'bg-purple-100 text-purple-700'
-    }
-  ];
+  // Live Attendance Today
+  const todayAttendance = useMemo(
+    () => attendance.filter(a => a.date === todayStr),
+    [attendance, todayStr]
+  );
+  const checkInsToday = todayAttendance.filter(a => a.status === 'present').length;
+  const checkOutsToday = todayAttendance.filter(a => a.status === 'present' && Boolean(a.checkOutTime)).length;
+  const absentToday = todayAttendance.filter(a => a.status === 'absent').length;
+  const holidayToday = todayAttendance.filter(a => a.status === 'holiday').length;
+  const attendanceRateToday = totalActiveMembers > 0
+    ? Math.min(100, Math.round((checkInsToday / totalActiveMembers) * 100))
+    : 0;
+
+  // Live Upcoming Renewals (daysRemaining <= 7)
+  const upcomingRenewals = useMemo(
+    () =>
+      members
+        .filter(m => m.daysRemaining <= 7)
+        .sort((a, b) => a.daysRemaining - b.daysRemaining),
+    [members]
+  );
+  const expiringTomorrowCount = upcomingRenewals.filter(m => m.daysRemaining <= 1).length;
+
+  // Live Revenue Calculation from Membership Cycles
+  const filteredCycles = useMemo(() => {
+    return cycles.filter(c => {
+      const dt = new Date(c.startDate || c.createdAt);
+      if (Number.isNaN(dt.getTime())) return true;
+      if (revenueRange === 'This Month') {
+        return dt.getFullYear() === currentYear && dt.getMonth() === currentMonth;
+      }
+      if (revenueRange === 'Last Month') {
+        const lastMonthDate = new Date(currentYear, currentMonth - 1, 1);
+        return dt.getFullYear() === lastMonthDate.getFullYear() && dt.getMonth() === lastMonthDate.getMonth();
+      }
+      return dt.getFullYear() === currentYear;
+    });
+  }, [cycles, revenueRange, currentYear, currentMonth]);
+
+  const totalRevenueRange = useMemo(
+    () => filteredCycles.reduce((sum, c) => sum + (Number(c.amountPaid) || 0), 0),
+    [filteredCycles]
+  );
+  const totalRevenueMtd = useMemo(
+    () =>
+      cycles
+        .filter(c => {
+          const dt = new Date(c.startDate || c.createdAt);
+          return !Number.isNaN(dt.getTime()) && dt.getFullYear() === currentYear && dt.getMonth() === currentMonth;
+        })
+        .reduce((sum, c) => sum + (Number(c.amountPaid) || 0), 0),
+    [cycles, currentYear, currentMonth]
+  );
+
+  // Live Revenue Buckets across 7 intervals for SVG trend chart
+  const revenueTrendPoints = useMemo(() => {
+    const buckets = [0, 0, 0, 0, 0, 0, 0];
+    filteredCycles.forEach(c => {
+      const dt = new Date(c.startDate || c.createdAt);
+      const day = Number.isNaN(dt.getTime()) ? 1 : dt.getDate();
+      const idx = Math.min(6, Math.floor((day - 1) / 5));
+      buckets[idx] += Number(c.amountPaid) || 0;
+    });
+    // Cumulative curve
+    let running = 0;
+    const cumulative = buckets.map(v => {
+      running += v;
+      return running;
+    });
+    const maxVal = Math.max(1, ...cumulative);
+    return cumulative.map((val, i) => ({
+      x: Math.round((i / 6) * 320),
+      y: Math.round(108 - (val / maxVal) * 84),
+      val
+    }));
+  }, [filteredCycles]);
+
+  const linePath = revenueTrendPoints
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
+    .join(' ');
+  const areaPath = `${linePath} L 320 120 L 0 120 Z`;
+
+  // Live Plan Breakdown
+  const planBreakdown = useMemo(() => {
+    const palette = ['#15803D', '#3B82F6', '#6366F1', '#EC4899', '#F59E0B'];
+    const total = Math.max(1, members.length);
+    return plans.map((p, idx) => {
+      const count = members.filter(m => m.currentPlanId === p.id || m.currentPlanName === p.name).length;
+      const pct = members.length > 0 ? Math.round((count / total) * 100) : 0;
+      return {
+        id: p.id,
+        name: p.name,
+        count,
+        pct,
+        color: p.color || palette[idx % palette.length]
+      };
+    });
+  }, [plans, members]);
+
+  // Live Operational Reviewer Counts
+  const pendingFinanceTotal = useMemo(
+    () => expenses.filter(e => e.status === 'Pending Review').reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    [expenses]
+  );
+  const lowStockCount = useMemo(
+    () => inventory.filter(i => i.quantity <= i.reorderLevel).length,
+    [inventory]
+  );
+  const openFacilitiesRequests = useMemo(
+    () =>
+      requests.filter(
+        r =>
+          r.assignedSharedService === 'Facilities' &&
+          !['Complete', 'Fulfilled', 'Rejected'].includes(r.status)
+      ).length,
+    [requests]
+  );
+
+  const staffCount = users.filter(u => u.role !== 'member').length;
+  const coachCount = users.filter(u => u.role === 'trainer').length;
+
+  // Live Peak Hours Heatmap computed from real attendance timestamps
+  const heatmapData = useMemo(() => {
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const slotHours = [6, 8, 10, 12, 14, 16, 18, 20];
+    const counts = days.map(() => slotHours.map(() => 0));
+
+    attendance.forEach(a => {
+      if (a.status !== 'present') return;
+      const dt = a.checkInTimestamp ? new Date(a.checkInTimestamp) : new Date(`${a.date}T09:00:00`);
+      if (Number.isNaN(dt.getTime())) return;
+      const jsDay = dt.getDay(); // 0=Sun..6=Sat
+      const dayIdx = jsDay === 0 ? 6 : jsDay - 1;
+      const hour = dt.getHours();
+      let slotIdx = Math.floor((hour - 6) / 2);
+      slotIdx = Math.max(0, Math.min(slotHours.length - 1, slotIdx));
+      counts[dayIdx][slotIdx] += 1;
+    });
+
+    const maxCount = Math.max(1, ...counts.flat());
+    return days.map((day, dIdx) => ({
+      day,
+      slots: counts[dIdx].map(c => ({
+        count: c,
+        pct: c === 0 ? 0 : Math.round((c / maxCount) * 100)
+      }))
+    }));
+  }, [attendance]);
 
   const handleOpenClient = (memberId: string) => {
     setSelectedMemberId(memberId);
     setActiveView('clients');
   };
 
+  const firstName = (currentUser.name || 'Admin').split(' ')[0];
+  const monthLabel = now.toLocaleDateString('en-GB', { month: 'short' });
+  const maxBar = Math.max(1, checkInsToday, checkOutsToday);
+
   return (
     <div className="space-y-6 pb-12">
-      {/* 1. Header Banner matching prototype */}
+      {/* 1. Dynamic Personalized Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Good Morning, Victor! 👋
+            {getTimeGreeting()}, {firstName}
           </h1>
           <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 mt-1">
-            Here's what's happening at TakeHealth FitDesk today.
+            Live real-time overview of TakeHealth FitDesk operations.
           </p>
         </div>
 
@@ -182,7 +277,7 @@ export const SuperAdminDashboard: React.FC = () => {
                   Incoming Staff & Coach Reports ({reports.length})
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Uploaded reports dispatched directly to Super Admin for review
+                  Uploaded reports dispatched for executive review
                 </p>
               </div>
             </div>
@@ -253,7 +348,7 @@ export const SuperAdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Global Enterprise Systems & Consolidated Stats (Moved from Onboarding per user request) */}
+      {/* Executive Operations Summary Strip (100% Live Data) */}
       <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-gradient-to-r from-[#0B2A20] via-[#0E3D2E] to-[#086938] p-5 text-white shadow-xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-emerald-800/80 pb-3 mb-4">
           <div className="flex items-center gap-2.5">
@@ -261,252 +356,208 @@ export const SuperAdminDashboard: React.FC = () => {
               <Crown className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-extrabold text-white">
-                  Super Admin Enterprise Operations Center
-                </h3>
-                <span className="rounded-full bg-emerald-950/80 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#82C326] border border-emerald-600/40">
-                  Global Root Console
-                </span>
-              </div>
+              <h3 className="text-base font-extrabold text-white">
+                TakeHealth Executive Operations Center
+              </h3>
               <p className="text-xs text-emerald-100/80">
-                Consolidated cross-organization health, multi-role security clearances, and settlement ledgers.
+                Real-time clinic staffing, revenue ledger, attendance flow, and department queues.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1.5 rounded-full bg-emerald-950/60 px-3 py-1 text-xs font-bold text-emerald-200 border border-emerald-700/50">
-              <span className="h-2 w-2 rounded-full bg-[#82C326] animate-pulse" />
-              <span>99.98% Core Platform Uptime</span>
-            </span>
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-mono text-emerald-200">
-              Latency: 24ms
-            </span>
-          </div>
+          <button
+            onClick={() => setActiveView('clients')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#82C326] hover:bg-[#91d42f] px-3.5 py-2 text-xs font-black text-[#086938] transition-colors cursor-pointer"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>Enroll Client</span>
+          </button>
         </div>
 
-        {/* 4 Core Consolidated Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {/* Stat 1: 11 Active Roles */}
-          <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/40 p-3.5 backdrop-blur-xs">
+          <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/40 p-3.5">
             <div className="flex items-center justify-between text-xs text-emerald-300">
               <span className="font-bold flex items-center gap-1.5">
                 <Users className="h-3.5 w-3.5 text-[#82C326]" />
-                Configured Roles
-              </span>
-              <span className="rounded bg-emerald-900/80 px-1.5 py-0.2 text-[10px] text-emerald-200 font-mono">
-                100% OK
+                Team Accounts
               </span>
             </div>
-            <p className="mt-2 text-xl font-black text-white">11 Active</p>
+            <p className="mt-2 text-xl font-black text-white">{staffCount} Staff</p>
             <p className="text-[11px] text-emerald-200/80 mt-0.5">
-              1 Master • 1 Org • 9 Operational
+              {coachCount} Coaches • {members.length} Enrolled Clients
             </p>
           </div>
 
-          {/* Stat 2: Total Fiscal Revenue MTD */}
-          <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/40 p-3.5 backdrop-blur-xs">
+          <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/40 p-3.5">
             <div className="flex items-center justify-between text-xs text-emerald-300">
               <span className="font-bold flex items-center gap-1.5">
                 <Receipt className="h-3.5 w-3.5 text-[#82C326]" />
-                Fiscal Revenue MTD
-              </span>
-              <span className="rounded bg-emerald-900/80 px-1.5 py-0.2 text-[10px] text-[#82C326] font-mono">
-                +18.4%
+                Revenue MTD
               </span>
             </div>
-            <p className="mt-2 text-xl font-black text-white">₦4,850,000</p>
+            <p className="mt-2 text-xl font-black text-white">₦{totalRevenueMtd.toLocaleString()}</p>
             <p className="text-[11px] text-emerald-200/80 mt-0.5">
-              Settled & Reconciled with Ledger
+              From {cycles.length} recorded subscription cycle{cycles.length === 1 ? '' : 's'}
             </p>
           </div>
 
-          {/* Stat 3: Security Clearance */}
-          <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/40 p-3.5 backdrop-blur-xs">
-            <div className="flex items-center justify-between text-xs text-emerald-300">
-              <span className="font-bold flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 text-[#82C326]" />
-                Security Cryptography
-              </span>
-              <span className="rounded bg-emerald-900/80 px-1.5 py-0.2 text-[10px] text-emerald-200 font-mono">
-                Tier-1
-              </span>
-            </div>
-            <p className="mt-2 text-xl font-black text-white">AES-256 GCM</p>
-            <p className="text-[11px] text-emerald-200/80 mt-0.5">
-              Anti-Replay Tokens • TLS 1.3 Active
-            </p>
-          </div>
-
-          {/* Stat 4: InFit Sync Status */}
-          <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/40 p-3.5 backdrop-blur-xs">
+          <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/40 p-3.5">
             <div className="flex items-center justify-between text-xs text-emerald-300">
               <span className="font-bold flex items-center gap-1.5">
                 <Activity className="h-3.5 w-3.5 text-[#82C326]" />
-                InFit Turnstile Sync
-              </span>
-              <span className="rounded bg-emerald-900/80 px-1.5 py-0.2 text-[10px] text-[#82C326] font-mono">
-                Live
+                Today's Gate Punches
               </span>
             </div>
-            <p className="mt-2 text-xl font-black text-white">Gate 1 & 2 Online</p>
+            <p className="mt-2 text-xl font-black text-white">{checkInsToday} Check-Ins</p>
             <p className="text-[11px] text-emerald-200/80 mt-0.5">
-              142 QR Scans Processed Today
+              {checkOutsToday} Completed • {currentlyWorkingOut} On Floor
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-800/60 bg-emerald-950/40 p-3.5">
+            <div className="flex items-center justify-between text-xs text-emerald-300">
+              <span className="font-bold flex items-center gap-1.5">
+                <FileText className="h-3.5 w-3.5 text-[#82C326]" />
+                Open Tickets
+              </span>
+            </div>
+            <p className="mt-2 text-xl font-black text-white">
+              {requests.filter(r => !['Complete', 'Fulfilled', 'Rejected'].includes(r.status)).length} Active
+            </p>
+            <p className="text-[11px] text-emerald-200/80 mt-0.5">
+              {reports.filter(r => r.status === 'Submitted').length} Reports Awaiting Review
             </p>
           </div>
         </div>
 
-        {/* Operational Staff Reviewer Dispatch Bar */}
+        {/* Operational Queue Summary Bar */}
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-emerald-950/60 px-4 py-2.5 text-xs border border-emerald-700/40">
           <div className="flex items-center gap-2 text-emerald-200">
             <Building2 className="h-4 w-4 text-[#82C326]" />
-            <span className="font-bold text-white">Staff Reviewer Dispatch Matrix:</span>
+            <span className="font-bold text-white">Live Department Queues:</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-[11px]">
             <span className="flex items-center gap-1 text-emerald-200">
               <Receipt className="h-3 w-3 text-emerald-400" />
-              <strong>Finance Reviewer:</strong> Kelechi Eze (₦340k In Review)
+              <strong>Finance Pending:</strong> ₦{pendingFinanceTotal.toLocaleString()}
             </span>
             <span className="flex items-center gap-1 text-emerald-200">
               <Truck className="h-3 w-3 text-sky-400" />
-              <strong>Procurement Reviewer:</strong> Zainab Aliyu (2 Reorder Triggers)
+              <strong>Reorder Triggers:</strong> {lowStockCount} item{lowStockCount === 1 ? '' : 's'}
             </span>
             <span className="flex items-center gap-1 text-emerald-200">
               <Wrench className="h-3 w-3 text-amber-400" />
-              <strong>Facilities Reviewer:</strong> Tunde Bakare (0 Critical Faults)
+              <strong>Facilities Open:</strong> {openFacilitiesRequests} ticket{openFacilitiesRequests === 1 ? '' : 's'}
             </span>
           </div>
         </div>
       </div>
 
-      {/* 2. Top 5 Key Metric Cards with animated counters & sparklines */}
+      {/* 2. Top 5 Live Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4">
-        {/* Card 1: Active Members */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs hover:shadow-md transition-all">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <div className="rounded-xl bg-emerald-100/80 p-2.5 text-[#15803D]">
+            <div className="rounded-xl bg-emerald-100/80 dark:bg-emerald-950 p-2.5 text-[#15803D] dark:text-[#82C326]">
               <Users className="h-5 w-5" />
             </div>
-            {/* Sparkline mini graphic */}
-            <svg width="48" height="24" viewBox="0 0 48 24" className="stroke-[#15803D] fill-none">
-              <path d="M0 18 Q 12 12, 24 16 T 48 4" strokeWidth="2.5" strokeLinecap="round" />
-            </svg>
           </div>
           <div className="mt-3">
-            <p className="text-xs font-semibold text-slate-500">Active Members</p>
-            <p className="text-2xl font-black text-slate-900 mt-0.5">418</p>
-            <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-[#15803D]">
-              <TrendingUp className="h-3 w-3" />
-              <span>+12%</span>
-              <span className="font-normal text-slate-400">from last month</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 2: Members Working Out */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs hover:shadow-md transition-all">
-          <div className="flex items-center justify-between">
-            <div className="rounded-xl bg-blue-100/80 p-2.5 text-blue-600">
-              <Dumbbell className="h-5 w-5" />
-            </div>
-            {/* Live pulsating dot */}
-            <div className="flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
-              <span className="h-2 w-2 rounded-full bg-blue-500 animate-ping"></span>
-              <span>Live</span>
-            </div>
-          </div>
-          <div className="mt-3">
-            <p className="text-xs font-semibold text-slate-500">Members Working Out</p>
-            <p className="text-2xl font-black text-slate-900 mt-0.5">62</p>
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Active Members</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">{totalActiveMembers}</p>
             <p className="mt-1 text-[11px] font-medium text-slate-400">
-              Floor capacity: <strong className="text-slate-700 font-bold">52%</strong>
+              {members.length} total registered
             </p>
           </div>
         </div>
 
-        {/* Card 3: Monthly Revenue */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs hover:shadow-md transition-all">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <div className="rounded-xl bg-purple-100/80 p-2.5 text-purple-700">
+            <div className="rounded-xl bg-blue-100/80 dark:bg-blue-950 p-2.5 text-blue-600 dark:text-blue-400">
+              <Dumbbell className="h-5 w-5" />
+            </div>
+            <div className="flex items-center gap-1 rounded-full bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300">
+              <span className="h-2 w-2 rounded-full bg-blue-500" />
+              <span>Floor</span>
+            </div>
+          </div>
+          <div className="mt-3">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Currently Working Out</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">{currentlyWorkingOut}</p>
+            <p className="mt-1 text-[11px] font-medium text-slate-400">
+              Active open gym sessions
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <div className="rounded-xl bg-purple-100/80 dark:bg-purple-950 p-2.5 text-purple-700 dark:text-purple-400">
               <CreditCard className="h-5 w-5" />
             </div>
-            <svg width="48" height="24" viewBox="0 0 48 24" className="stroke-purple-600 fill-none">
-              <path d="M0 20 Q 14 16, 28 8 T 48 2" strokeWidth="2.5" strokeLinecap="round" />
-            </svg>
           </div>
           <div className="mt-3">
-            <p className="text-xs font-semibold text-slate-500">Monthly Revenue</p>
-            <p className="text-2xl font-black text-slate-900 mt-0.5">₦3.8M</p>
-            <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-purple-700">
-              <TrendingUp className="h-3 w-3" />
-              <span>+18%</span>
-              <span className="font-normal text-slate-400">vs target</span>
-            </div>
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Monthly Revenue</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">
+              {formatCompactNaira(totalRevenueMtd)}
+            </p>
+            <p className="mt-1 text-[11px] font-medium text-slate-400">
+              {now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}
+            </p>
           </div>
         </div>
 
-        {/* Card 4: Check-ins Today */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs hover:shadow-md transition-all">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <div className="rounded-xl bg-amber-100/80 p-2.5 text-amber-700">
+            <div className="rounded-xl bg-amber-100/80 dark:bg-amber-950 p-2.5 text-amber-700 dark:text-amber-400">
               <QrCode className="h-5 w-5" />
             </div>
-            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-              Peak Hours
-            </span>
           </div>
           <div className="mt-3">
-            <p className="text-xs font-semibold text-slate-500">Check-ins Today</p>
-            <p className="text-2xl font-black text-slate-900 mt-0.5">126</p>
-            <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-amber-700">
-              <TrendingUp className="h-3 w-3" />
-              <span>+8%</span>
-              <span className="font-normal text-slate-400">from yesterday</span>
-            </div>
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Check-ins Today</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">{checkInsToday}</p>
+            <p className="mt-1 text-[11px] font-medium text-slate-400">
+              {checkOutsToday} checked out
+            </p>
           </div>
         </div>
 
-        {/* Card 5: Expiring Soon */}
-        <div className="col-span-2 sm:col-span-1 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs hover:shadow-md transition-all">
+        <div className="col-span-2 sm:col-span-1 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <div className="rounded-xl bg-rose-100/80 p-2.5 text-rose-600">
+            <div className="rounded-xl bg-rose-100/80 dark:bg-rose-950 p-2.5 text-rose-600 dark:text-rose-400">
               <Calendar className="h-5 w-5" />
             </div>
-            <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+            <span className="rounded-full bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
               Next 7 days
             </span>
           </div>
           <div className="mt-3">
-            <p className="text-xs font-semibold text-slate-500">Expiring Soon</p>
-            <p className="text-2xl font-black text-slate-900 mt-0.5">18</p>
-            <p className="mt-1 text-[11px] font-bold text-rose-600">
-              5 expiring tomorrow
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Expiring Soon</p>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">{upcomingRenewals.length}</p>
+            <p className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+              {expiringTomorrowCount} due within 24h
             </p>
           </div>
         </div>
       </div>
 
-      {/* 3. Middle Row: Attendance Donut + Checkins vs Checkouts + Upcoming Renewals */}
+      {/* 3. Middle Row: Attendance Overview + Checkins vs Checkouts + Upcoming Renewals */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Visual 1: Attendance Overview (Today) */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
+        {/* Attendance Overview (Today) */}
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
               Attendance Overview (Today)
             </h3>
-            <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-[#15803D]">
-              92% Rate
+            <span className="rounded-lg bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 text-[11px] font-bold text-[#15803D] dark:text-[#82C326]">
+              {attendanceRateToday}% Rate
             </span>
           </div>
 
-          {/* Donut Chart representation */}
           <div className="my-4 flex items-center justify-center">
             <div className="relative flex items-center justify-center">
               <svg width="150" height="150" viewBox="0 0 100 100" className="-rotate-90">
                 <circle cx="50" cy="50" r="40" stroke="#E2E8F0" strokeWidth="12" fill="none" />
-                {/* Present arc (92%) */}
                 <circle
                   cx="50"
                   cy="50"
@@ -514,160 +565,179 @@ export const SuperAdminDashboard: React.FC = () => {
                   stroke="#15803D"
                   strokeWidth="12"
                   strokeDasharray="251.2"
-                  strokeDashoffset="20"
+                  strokeDashoffset={251.2 - (251.2 * attendanceRateToday) / 100}
                   strokeLinecap="round"
                   fill="none"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-2xl font-black text-slate-900">92%</span>
+                <span className="text-2xl font-black text-slate-900 dark:text-white">{attendanceRateToday}%</span>
                 <span className="text-[10px] font-semibold text-slate-400">Attendance Rate</span>
               </div>
             </div>
           </div>
 
-          {/* Legend */}
-          <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 pt-3">
+          <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 dark:border-slate-800 pt-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-[#15803D]" />
-                <span className="text-slate-600 font-medium">Present</span>
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Present</span>
               </div>
-              <span className="font-bold text-slate-900">115</span>
+              <span className="font-bold text-slate-900 dark:text-white">{checkInsToday}</span>
             </div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-                <span className="text-slate-600 font-medium">Absent</span>
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Absent</span>
               </div>
-              <span className="font-bold text-slate-900">10</span>
+              <span className="font-bold text-slate-900 dark:text-white">{absentToday}</span>
             </div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
-                <span className="text-slate-600 font-medium">Holiday</span>
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Holiday</span>
               </div>
-              <span className="font-bold text-slate-900">1</span>
+              <span className="font-bold text-slate-900 dark:text-white">{holidayToday}</span>
             </div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
-                <span className="text-slate-600 font-medium">Pending</span>
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Not Yet In</span>
               </div>
-              <span className="font-bold text-slate-900">0</span>
+              <span className="font-bold text-slate-900 dark:text-white">
+                {Math.max(0, totalActiveMembers - checkInsToday)}
+              </span>
             </div>
           </div>
           <div className="mt-3 text-center text-[11px] font-semibold text-slate-400">
-            Total Members Expected: 126
+            Active Enrolled Members: {totalActiveMembers}
           </div>
         </div>
 
-        {/* Visual 2: Check-ins vs Check-outs */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
+        {/* Check-ins vs Check-outs */}
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
               Check-ins vs Check-outs
             </h3>
             <span className="text-xs font-semibold text-slate-400">Today</span>
           </div>
 
-          {/* Bar Chart comparing 126 vs 79 */}
           <div className="my-4 flex items-end justify-center gap-10 h-44 px-6">
-            {/* Green Check-ins Bar */}
             <div className="flex flex-col items-center gap-2">
-              <span className="text-xs font-extrabold text-slate-800">126</span>
-              <div className="w-14 rounded-t-xl bg-[#15803D] h-36 transition-all duration-500 shadow-sm shadow-emerald-700/20" />
-              <span className="text-xs font-bold text-slate-600">Check-ins</span>
+              <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">{checkInsToday}</span>
+              <div
+                className="w-14 rounded-t-xl bg-[#15803D] transition-all duration-500 shadow-sm shadow-emerald-700/20"
+                style={{ height: `${Math.max(12, Math.round((checkInsToday / maxBar) * 136))}px` }}
+              />
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-400">Check-ins</span>
             </div>
 
-            {/* Blue Check-outs Bar */}
             <div className="flex flex-col items-center gap-2">
-              <span className="text-xs font-extrabold text-slate-800">79</span>
-              <div className="w-14 rounded-t-xl bg-indigo-600 h-24 transition-all duration-500 shadow-sm shadow-indigo-700/20" />
-              <span className="text-xs font-bold text-slate-600">Check-outs</span>
+              <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">{checkOutsToday}</span>
+              <div
+                className="w-14 rounded-t-xl bg-indigo-600 transition-all duration-500 shadow-sm shadow-indigo-700/20"
+                style={{ height: `${Math.max(12, Math.round((checkOutsToday / maxBar) * 136))}px` }}
+              />
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-400">Check-outs</span>
             </div>
           </div>
 
-          <div className="rounded-xl bg-slate-50 p-3 text-center text-xs text-slate-600 flex justify-between items-center">
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-center text-xs text-slate-600 dark:text-slate-300 flex justify-between items-center">
             <span>Currently Active On Floor:</span>
-            <span className="font-black text-[#15803D] text-sm">47 in gym</span>
+            <span className="font-black text-[#15803D] dark:text-[#82C326] text-sm">
+              {currentlyWorkingOut} in gym
+            </span>
           </div>
         </div>
 
-        {/* Visual 3: Upcoming Renewals List */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
+        {/* Upcoming Renewals List */}
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
               Upcoming Renewals
             </h3>
             <button
               onClick={() => setActiveView('clients')}
-              className="text-xs font-bold text-[#15803D] hover:underline"
+              className="text-xs font-bold text-[#15803D] dark:text-[#82C326] hover:underline cursor-pointer"
             >
-              View all ({renewalsDue})
+              View all ({upcomingRenewals.length})
             </button>
           </div>
 
-          <div className="divide-y divide-slate-100 my-2">
-            {upcomingRenewals.map(member => (
-              <div
-                key={member.id}
-                onClick={() => handleOpenClient(member.id)}
-                className="flex cursor-pointer items-center justify-between py-2.5 hover:bg-slate-50 rounded-xl px-1.5 transition-colors"
-              >
-                <div className="flex items-center gap-2.5">
-                  <img
-                    src={member.avatar}
-                    alt={member.name}
-                    className="h-8 w-8 rounded-full object-cover ring-1 ring-slate-200"
-                  />
-                  <div>
-                    <p className="text-xs font-bold text-slate-800 hover:text-[#15803D]">
-                      {member.name}
-                    </p>
-                    <p className="text-[11px] text-slate-500">{member.plan}</p>
-                  </div>
-                </div>
-
-                <span
-                  className={`text-xs font-extrabold ${
-                    member.urgent ? 'text-rose-600' : 'text-amber-600'
-                  }`}
-                >
-                  {member.timeLeft}
-                </span>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 my-2">
+            {upcomingRenewals.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                <CheckCircle2 className="h-6 w-6 mx-auto mb-2 text-emerald-500 opacity-70" />
+                No memberships expiring within the next 7 days.
               </div>
-            ))}
+            ) : (
+              upcomingRenewals.slice(0, 4).map(member => (
+                <div
+                  key={member.id}
+                  onClick={() => handleOpenClient(member.id)}
+                  className="flex cursor-pointer items-center justify-between py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl px-1.5 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <UserAvatar
+                      name={member.fullName}
+                      src={member.profilePhoto}
+                      sizeClass="h-8 w-8 text-[11px]"
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-[#15803D]">
+                        {member.fullName}
+                      </p>
+                      <p className="text-[11px] text-slate-500">{member.currentPlanName}</p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`text-xs font-extrabold ${
+                      member.daysRemaining <= 2 ? 'text-rose-600' : 'text-amber-600'
+                    }`}
+                  >
+                    {member.daysRemaining === 0
+                      ? 'Expired'
+                      : `${member.daysRemaining} day${member.daysRemaining === 1 ? '' : 's'} left`}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
 
           <button
             onClick={() => setActiveView('clients')}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
           >
-            Review All Expiring Memberships →
+            Open Clients Directory →
           </button>
         </div>
       </div>
 
       {/* 4. Bottom Row: Revenue Overview + Top Membership Plans + Recent Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Visual 4: Revenue Overview Area Chart */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
+        {/* Revenue Overview Area Chart */}
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs font-semibold text-slate-500">Revenue Overview</p>
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Revenue Overview</p>
               <div className="flex items-baseline gap-2 mt-0.5">
-                <span className="text-2xl font-black text-slate-900">₦3,800,000</span>
-                <span className="text-xs font-bold text-[#15803D] flex items-center">
-                  <TrendingUp className="h-3 w-3 mr-0.5" /> +18%
+                <span className="text-2xl font-black text-slate-900 dark:text-white">
+                  ₦{totalRevenueRange.toLocaleString()}
                 </span>
+                {filteredCycles.length > 0 && (
+                  <span className="text-xs font-bold text-[#15803D] dark:text-[#82C326] flex items-center">
+                    <TrendingUp className="h-3 w-3 mr-0.5" /> {filteredCycles.length} paid
+                  </span>
+                )}
               </div>
             </div>
 
             <select
               value={revenueRange}
-              onChange={e => setRevenueRange(e.target.value as any)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 focus:outline-none"
+              onChange={e => setRevenueRange(e.target.value as 'This Month' | 'Last Month' | 'Year to Date')}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none"
             >
               <option value="This Month">This Month</option>
               <option value="Last Month">Last Month</option>
@@ -675,7 +745,6 @@ export const SuperAdminDashboard: React.FC = () => {
             </select>
           </div>
 
-          {/* Area Chart Graphic */}
           <div className="my-3 h-36 w-full">
             <svg viewBox="0 0 320 120" className="h-full w-full overflow-visible">
               <defs>
@@ -684,231 +753,212 @@ export const SuperAdminDashboard: React.FC = () => {
                   <stop offset="100%" stopColor="#15803D" stopOpacity="0.0" />
                 </linearGradient>
               </defs>
+              <line x1="0" y1="30" x2="320" y2="30" stroke="#e2e8f0" strokeWidth="1" strokeDasharray="3 3" />
+              <line x1="0" y1="60" x2="320" y2="60" stroke="#e2e8f0" strokeWidth="1" strokeDasharray="3 3" />
+              <line x1="0" y1="90" x2="320" y2="90" stroke="#e2e8f0" strokeWidth="1" strokeDasharray="3 3" />
 
-              {/* Grid lines */}
-              <line x1="0" y1="30" x2="320" y2="30" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="3 3" />
-              <line x1="0" y1="60" x2="320" y2="60" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="3 3" />
-              <line x1="0" y1="90" x2="320" y2="90" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="3 3" />
-
-              {/* Area path */}
-              <path
-                d="M 0 100 Q 40 95, 80 85 T 160 65 T 240 40 T 320 25 L 320 120 L 0 120 Z"
-                fill="url(#revenueGrad)"
-              />
-              {/* Line path */}
-              <path
-                d="M 0 100 Q 40 95, 80 85 T 160 65 T 240 40 T 320 25"
-                fill="none"
-                stroke="#15803D"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-              {/* Endpoint highlight */}
-              <circle cx="320" cy="25" r="4.5" fill="#8CE024" stroke="#15803D" strokeWidth="2.5" />
+              {totalRevenueRange > 0 ? (
+                <>
+                  <path d={areaPath} fill="url(#revenueGrad)" />
+                  <path d={linePath} fill="none" stroke="#15803D" strokeWidth="3" strokeLinecap="round" />
+                  <circle
+                    cx={revenueTrendPoints[revenueTrendPoints.length - 1].x}
+                    cy={revenueTrendPoints[revenueTrendPoints.length - 1].y}
+                    r="4.5"
+                    fill="#8CE024"
+                    stroke="#15803D"
+                    strokeWidth="2.5"
+                  />
+                </>
+              ) : (
+                <text x="160" y="65" textAnchor="middle" className="fill-slate-400 text-[11px] font-semibold">
+                  No membership revenue recorded in this period
+                </text>
+              )}
             </svg>
           </div>
 
-          {/* X Axis Dates */}
-          <div className="flex justify-between text-[10px] font-semibold text-slate-400 border-t border-slate-100 pt-2">
-            <span>1 May</span>
-            <span>6 May</span>
-            <span>11 May</span>
-            <span>16 May</span>
-            <span>21 May</span>
-            <span>26 May</span>
-            <span>31 May</span>
+          <div className="flex justify-between text-[10px] font-semibold text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2">
+            <span>1 {monthLabel}</span>
+            <span>6 {monthLabel}</span>
+            <span>11 {monthLabel}</span>
+            <span>16 {monthLabel}</span>
+            <span>21 {monthLabel}</span>
+            <span>26 {monthLabel}</span>
+            <span>30 {monthLabel}</span>
           </div>
         </div>
 
-        {/* Visual 5: Top Membership Plans */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
+        {/* Top Membership Plans */}
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold text-slate-900">
-              Top Membership Plans
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+              Membership Plan Distribution
             </h3>
-            <span className="text-xs font-semibold text-slate-500">418 Total</span>
+            <span className="text-xs font-semibold text-slate-500">{members.length} Total</span>
           </div>
 
-          {/* Donut representation */}
           <div className="my-2 flex items-center justify-center">
             <div className="relative flex items-center justify-center">
               <svg width="130" height="130" viewBox="0 0 100 100" className="-rotate-90">
                 <circle cx="50" cy="50" r="38" stroke="#E2E8F0" strokeWidth="14" fill="none" />
-                {/* Premium 46% */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="38"
-                  stroke="#15803D"
-                  strokeWidth="14"
-                  strokeDasharray="238.7"
-                  strokeDashoffset="128"
-                  fill="none"
-                />
-                {/* Standard 34% */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="38"
-                  stroke="#3B82F6"
-                  strokeWidth="14"
-                  strokeDasharray="238.7"
-                  strokeDashoffset="160"
-                  fill="none"
-                />
-                {/* Basic 15% */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="38"
-                  stroke="#6366F1"
-                  strokeWidth="14"
-                  strokeDasharray="238.7"
-                  strokeDashoffset="205"
-                  fill="none"
-                />
+                {members.length > 0 &&
+                  planBreakdown.reduce<{ elements: React.ReactNode[]; offset: number }>(
+                    (acc, item) => {
+                      const circumference = 238.76;
+                      const segLen = (item.pct / 100) * circumference;
+                      if (segLen > 0) {
+                        acc.elements.push(
+                          <circle
+                            key={item.id}
+                            cx="50"
+                            cy="50"
+                            r="38"
+                            stroke={item.color}
+                            strokeWidth="14"
+                            strokeDasharray={`${segLen} ${circumference}`}
+                            strokeDashoffset={-acc.offset}
+                            fill="none"
+                          />
+                        );
+                        acc.offset += segLen;
+                      }
+                      return acc;
+                    },
+                    { elements: [], offset: 0 }
+                  ).elements}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-xl font-black text-slate-900">418</span>
-                <span className="text-[10px] font-semibold text-slate-400">Total Members</span>
+                <span className="text-xl font-black text-slate-900 dark:text-white">{members.length}</span>
+                <span className="text-[10px] font-semibold text-slate-400">Members</span>
               </div>
             </div>
           </div>
 
-          {/* Breakdown legend */}
-          <div className="space-y-1.5 text-xs border-t border-slate-100 pt-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#15803D]" />
-                <span className="text-slate-700 font-medium">Premium</span>
-              </div>
-              <span className="font-extrabold text-slate-900">192 (46%)</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
-                <span className="text-slate-700 font-medium">Standard</span>
-              </div>
-              <span className="font-extrabold text-slate-900">142 (34%)</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
-                <span className="text-slate-700 font-medium">Basic</span>
-              </div>
-              <span className="font-extrabold text-slate-900">64 (15%)</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-pink-500" />
-                <span className="text-slate-700 font-medium">Student</span>
-              </div>
-              <span className="font-extrabold text-slate-900">20 (5%)</span>
-            </div>
+          <div className="space-y-1.5 text-xs border-t border-slate-100 dark:border-slate-800 pt-2.5">
+            {planBreakdown.length === 0 ? (
+              <p className="text-center text-slate-400 py-2">No membership plans configured yet.</p>
+            ) : (
+              planBreakdown.map(p => (
+                <div key={p.id} className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: p.color }} />
+                    <span className="text-slate-700 dark:text-slate-300 font-medium">{p.name}</span>
+                  </div>
+                  <span className="font-extrabold text-slate-900 dark:text-white">
+                    {p.count} ({p.pct}%)
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
-        {/* Visual 6: Live Activity Stream */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
+        {/* Live Activity Stream (from Real Firestore Audit Logs) */}
+        <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-extrabold text-slate-900">Recent Activity</h3>
-              <span className="h-2 w-2 rounded-full bg-[#8CE024] animate-pulse"></span>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Recent Activity</h3>
+              <span className="h-2 w-2 rounded-full bg-[#8CE024]"></span>
             </div>
             <button
               onClick={() => setActiveView('settings')}
-              className="text-xs font-bold text-[#15803D] hover:underline"
+              className="text-xs font-bold text-[#15803D] dark:text-[#82C326] hover:underline cursor-pointer"
             >
-              View all activity
+              Audit Trail
             </button>
           </div>
 
-          <div className="divide-y divide-slate-100 my-2 space-y-1">
-            {recentActivities.map(act => {
-              const Icon = act.icon;
-              return (
-                <div key={act.id} className="flex items-center justify-between py-2 text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <div className={`rounded-lg p-1.5 ${act.iconColor}`}>
-                      <Icon className="h-3.5 w-3.5" />
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 my-2 space-y-1">
+            {auditLogs.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                No activity recorded yet. Real-time check-ins, registrations, and approvals will appear here.
+              </div>
+            ) : (
+              auditLogs.slice(0, 5).map(ev => {
+                const Icon =
+                  ev.recordType === 'Attendance' || ev.recordType === 'StaffClock'
+                    ? Clock
+                    : ev.recordType === 'Member'
+                    ? RefreshCw
+                    : ev.recordType === 'Expense'
+                    ? CreditCard
+                    : Users;
+                return (
+                  <div key={ev.id} className="flex items-center justify-between py-2 text-xs gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="rounded-lg p-1.5 bg-emerald-100 dark:bg-emerald-950 text-[#15803D] dark:text-[#82C326] shrink-0">
+                        <Icon className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-800 dark:text-slate-200 truncate">{ev.actor}</p>
+                        <p className="text-[11px] text-slate-500 truncate">{ev.action}</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="font-bold text-slate-800">{act.actor}</p>
-                      <p className="text-[11px] text-slate-500">{act.action}</p>
-                    </div>
+                    <span className="font-mono text-[10px] font-medium text-slate-400 shrink-0">
+                      {ev.timestamp.split(' ').slice(1).join(' ') || ev.timestamp}
+                    </span>
                   </div>
-                  <span className="font-mono text-[11px] font-medium text-slate-400">
-                    {act.time}
-                  </span>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-2.5 text-center text-xs font-semibold text-[#15803D]">
-            Live event bus synchronized with Supabase RLS
+          <div className="rounded-xl border border-emerald-100 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/30 p-2.5 text-center text-xs font-semibold text-[#15803D] dark:text-[#82C326]">
+            Synchronized in real time with Cloud Firestore
           </div>
         </div>
       </div>
 
-      {/* 5. Gym Peak Hours Heatmap Section (Prompt requirement #16) */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+      {/* 5. Live Gym Peak Hours Heatmap (Computed from real attendance records) */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>
-            <h3 className="text-base font-extrabold text-slate-900">
+            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
               Gym Traffic & Peak Hours Heatmap
             </h3>
-            <p className="text-xs text-slate-500">
-              Average floor occupancy across operating schedule (6:00 AM – 10:00 PM)
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Live check-in density computed from real attendance timestamps (6:00 AM – 10:00 PM)
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs font-semibold">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400">
             <span className="flex items-center gap-1">
-              <span className="h-3 w-3 rounded-xs bg-emerald-100 border border-emerald-200" /> Low
+              <span className="h-3 w-3 rounded-xs bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /> None
             </span>
             <span className="flex items-center gap-1">
-              <span className="h-3 w-3 rounded-xs bg-emerald-400" /> Moderate
+              <span className="h-3 w-3 rounded-xs bg-emerald-200" /> Low
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="h-3 w-3 rounded-xs bg-emerald-500" /> Moderate
             </span>
             <span className="flex items-center gap-1">
               <span className="h-3 w-3 rounded-xs bg-[#15803D]" /> Peak
             </span>
-            <span className="flex items-center gap-1">
-              <span className="h-3 w-3 rounded-xs bg-rose-600" /> Maximum
-            </span>
           </div>
         </div>
 
-        {/* Heatmap Grid */}
         <div className="overflow-x-auto">
           <div className="min-w-[600px] space-y-2">
-            {[
-              { day: 'Mon', hours: [45, 82, 94, 60, 48, 70, 96, 68] },
-              { day: 'Tue', hours: [40, 78, 88, 55, 42, 65, 92, 60] },
-              { day: 'Wed', hours: [48, 85, 95, 62, 50, 75, 98, 72] },
-              { day: 'Thu', hours: [42, 80, 90, 58, 45, 68, 90, 65] },
-              { day: 'Fri', hours: [50, 88, 92, 65, 55, 80, 85, 58] },
-              { day: 'Sat', hours: [70, 98, 96, 85, 75, 60, 45, 30] },
-              { day: 'Sun', hours: [30, 60, 75, 65, 50, 40, 30, 20] }
-            ].map(row => (
+            {heatmapData.map(row => (
               <div key={row.day} className="flex items-center gap-3">
                 <span className="w-10 text-xs font-extrabold text-slate-500">{row.day}</span>
                 <div className="flex-1 grid grid-cols-8 gap-2">
-                  {row.hours.map((val, idx) => {
+                  {row.slots.map((slot, idx) => {
                     const color =
-                      val > 92
-                        ? 'bg-rose-600 text-white'
-                        : val > 75
+                      slot.count === 0
+                        ? 'bg-slate-100 dark:bg-slate-800/70 text-slate-400'
+                        : slot.pct > 75
                         ? 'bg-[#15803D] text-white'
-                        : val > 55
-                        ? 'bg-emerald-400 text-slate-900'
-                        : 'bg-emerald-100 text-emerald-800';
+                        : slot.pct > 40
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-emerald-200 text-emerald-900';
                     return (
                       <div
                         key={idx}
                         className={`h-9 rounded-xl flex items-center justify-center text-xs font-bold transition-transform hover:scale-105 ${color}`}
-                        title={`${row.day} at ${['6 AM','8 AM','10 AM','12 PM','2 PM','4 PM','6 PM','8 PM'][idx]}: ${val}% capacity`}
+                        title={`${row.day} at ${['6 AM', '8 AM', '10 AM', '12 PM', '2 PM', '4 PM', '6 PM', '8 PM'][idx]}: ${slot.count} check-in(s)`}
                       >
-                        {val}%
+                        {slot.count > 0 ? slot.count : '—'}
                       </div>
                     );
                   })}
@@ -916,7 +966,6 @@ export const SuperAdminDashboard: React.FC = () => {
               </div>
             ))}
 
-            {/* Time labels below */}
             <div className="flex items-center gap-3 pt-2">
               <span className="w-10"></span>
               <div className="flex-1 grid grid-cols-8 gap-2 text-center text-xs font-bold text-slate-400">
