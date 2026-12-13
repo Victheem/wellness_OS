@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { Member } from '../../types';
 import { ClientQrGenerator } from './ClientQrGenerator';
 import { ClockConfirmationModal } from './ClockConfirmationModal';
+import { LiveQrCameraScanner } from './LiveQrCameraScanner';
 import { UserAvatar } from '../common/UserAvatar';
 import {
   QrCode,
@@ -56,6 +57,8 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
     name: string;
     code?: string;
     message: string;
+    lowCycleDaysRemaining?: number;
+    lateMinutes?: number;
   } | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
@@ -105,7 +108,8 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
             entityType: 'client',
             name: memberToPunch.fullName,
             code: memberToPunch.memberNumber,
-            message: res.message || `${memberToPunch.fullName} turnstile gate unlocked.`
+            message: res.message || `${memberToPunch.fullName} turnstile gate unlocked.`,
+            lowCycleDaysRemaining: res.lowCycleDaysRemaining
           });
         } else {
           setErrorBanner({ title: 'Unable to Clock In', message: res.message });
@@ -127,7 +131,8 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
           entityType: 'staff',
           name: res.name || 'Staff Member',
           code: res.code,
-          message: res.message
+          message: res.message,
+          lateMinutes: res.lateMinutes
         });
       } else {
         setErrorBanner({ title: 'Staff Clock Failed', message: res.message });
@@ -136,40 +141,49 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
     }, 200);
   };
 
+  const processScannedOrEnteredCode = useCallback(
+    (rawCode: string) => {
+      const query = rawCode.trim();
+      if (!query) return;
+
+      setErrorBanner(null);
+      const result = clockInOutByPinOrQr(query);
+      if (result.success) {
+        setInputCode('');
+        if (result.action === 'clock-in') {
+          try {
+            confetti({
+              particleCount: 70,
+              spread: 60,
+              origin: { y: 0.65 },
+              colors: ['#8CE024', '#086938', '#3B82F6']
+            });
+          } catch {}
+        }
+        setClockPopup({
+          action: result.action || 'clock-in',
+          entityType: result.entityType || 'client',
+          name: result.name || 'TakeHealth Member',
+          code: result.code,
+          message: result.message,
+          lowCycleDaysRemaining: result.lowCycleDaysRemaining,
+          lateMinutes: result.lateMinutes
+        });
+      } else {
+        setErrorBanner({
+          title: 'ID / PIN / QR Not Matched',
+          message: result.message
+        });
+        setTimeout(() => setErrorBanner(null), 5000);
+      }
+    },
+    [clockInOutByPinOrQr]
+  );
+
   // Handle manual Client/Staff ID, 4-digit PIN, or QR token
   const handleCodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const query = inputCode.trim();
-    if (!query) return;
-
-    setErrorBanner(null);
-    const result = clockInOutByPinOrQr(query);
-    if (result.success) {
-      setInputCode('');
-      if (result.action === 'clock-in') {
-        try {
-          confetti({
-            particleCount: 70,
-            spread: 60,
-            origin: { y: 0.65 },
-            colors: ['#8CE024', '#086938', '#3B82F6']
-          });
-        } catch {}
-      }
-      setClockPopup({
-        action: result.action || 'clock-in',
-        entityType: result.entityType || 'client',
-        name: result.name || 'TakeHealth Member',
-        code: result.code,
-        message: result.message
-      });
-    } else {
-      setErrorBanner({
-        title: 'ID / PIN / QR Not Matched',
-        message: result.message
-      });
-      setTimeout(() => setErrorBanner(null), 5000);
-    }
+    processScannedOrEnteredCode(inputCode);
   };
 
   const handleBackNavigation = () => {
@@ -322,24 +336,11 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
                 </span>
               </div>
 
-              <div className="relative my-3 flex h-64 sm:h-72 w-full items-center justify-center rounded-2xl border-2 border-dashed border-emerald-500/40 bg-emerald-950/20 overflow-hidden">
-                <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-[#82C326] to-transparent shadow-[0_0_15px_#82C326] animate-[bounce_2.5s_infinite]" />
-                <div className="absolute left-4 top-4 h-6 w-6 border-l-2 border-t-2 border-[#82C326]" />
-                <div className="absolute right-4 top-4 h-6 w-6 border-r-2 border-t-2 border-[#82C326]" />
-                <div className="absolute bottom-4 left-4 h-6 w-6 border-b-2 border-l-2 border-[#82C326]" />
-                <div className="absolute bottom-4 right-4 h-6 w-6 border-b-2 border-r-2 border-[#82C326]" />
-
-                <div className="text-center p-4">
-                  <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl bg-white/10 text-white backdrop-blur-xs border border-white/20 mb-2">
-                    <QrCode className="h-10 w-10 text-[#82C326]" />
-                  </div>
-                  <p className="text-xs font-bold text-emerald-200">
-                    Scan Client or Staff QR Badge / Enter 4-Digit PIN
-                  </p>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    Confirms clock-in/out and returns to the QR page for the next person
-                  </p>
-                </div>
+              <div className="my-3">
+                <LiveQrCameraScanner
+                  onScan={processScannedOrEnteredCode}
+                  disabled={!isAuthenticated || isProcessing}
+                />
               </div>
 
               {/* Direct One-Tap Gate Punch for Selected Client */}
@@ -596,6 +597,8 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
         name={clockPopup?.name || ''}
         code={clockPopup?.code}
         message={clockPopup?.message}
+        lowCycleDaysRemaining={clockPopup?.lowCycleDaysRemaining}
+        lateMinutes={clockPopup?.lateMinutes}
         countdownSeconds={4}
         onDone={handlePopupComplete}
         onGoToLogin={handleGoToLogin}

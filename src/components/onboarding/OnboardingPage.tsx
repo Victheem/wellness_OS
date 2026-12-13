@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TakeHealthLogo } from '../common/TakeHealthLogo';
 import { ClockConfirmationModal } from '../fitness/ClockConfirmationModal';
+import { LiveQrCameraScanner } from '../fitness/LiveQrCameraScanner';
 import { generateQrSvgString } from '../../utils/qrSecurity';
 import {
   QrCode,
@@ -42,12 +43,15 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
   const [kioskCode, setKioskCode] = useState('TH-GATE-1:FITDESK-CHECKIN');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorFeedback, setErrorFeedback] = useState<string | null>(null);
+  const [showLiveCamera, setShowLiveCamera] = useState(false);
   const [clockPopup, setClockPopup] = useState<{
     action: 'clock-in' | 'clock-out';
     entityType: 'client' | 'staff';
     name: string;
     code?: string;
     message: string;
+    lowCycleDaysRemaining?: number;
+    lateMinutes?: number;
   } | null>(null);
 
   useEffect(() => {
@@ -70,45 +74,54 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
     setErrorFeedback(null);
   }, []);
 
+  const runPunch = useCallback(
+    (codeStr: string) => {
+      const trimmed = codeStr.trim();
+      if (!trimmed) {
+        setActiveView('qr-checkin');
+        return;
+      }
+
+      setIsProcessing(true);
+      setErrorFeedback(null);
+      setTimeout(() => {
+        const result = clockInOutByPinOrQr(trimmed);
+        setIsProcessing(false);
+        if (result.success) {
+          setKioskInput('');
+          if (result.action === 'clock-in') {
+            try {
+              confetti({
+                particleCount: 65,
+                spread: 60,
+                origin: { y: 0.65 },
+                colors: ['#82C326', '#086938', '#3B82F6']
+              });
+            } catch {
+              // ignore
+            }
+          }
+          setClockPopup({
+            action: result.action || 'clock-in',
+            entityType: result.entityType || 'client',
+            name: result.name || 'TakeHealth Member',
+            code: result.code,
+            message: result.message,
+            lowCycleDaysRemaining: result.lowCycleDaysRemaining,
+            lateMinutes: result.lateMinutes
+          });
+        } else {
+          setErrorFeedback(result.message);
+          setTimeout(() => setErrorFeedback(null), 5000);
+        }
+      }, 150);
+    },
+    [clockInOutByPinOrQr, setActiveView]
+  );
+
   const handleClockInOut = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const trimmed = kioskInput.trim();
-    if (!trimmed) {
-      setActiveView('qr-checkin');
-      return;
-    }
-
-    setIsProcessing(true);
-    setErrorFeedback(null);
-    setTimeout(() => {
-      const result = clockInOutByPinOrQr(trimmed);
-      setIsProcessing(false);
-      if (result.success) {
-        setKioskInput('');
-        if (result.action === 'clock-in') {
-          try {
-            confetti({
-              particleCount: 65,
-              spread: 60,
-              origin: { y: 0.65 },
-              colors: ['#82C326', '#086938', '#3B82F6']
-            });
-          } catch {
-            // ignore
-          }
-        }
-        setClockPopup({
-          action: result.action || 'clock-in',
-          entityType: result.entityType || 'client',
-          name: result.name || 'TakeHealth Member',
-          code: result.code,
-          message: result.message
-        });
-      } else {
-        setErrorFeedback(result.message);
-        setTimeout(() => setErrorFeedback(null), 5000);
-      }
-    }, 150);
+    runPunch(kioskInput);
   };
 
   const handleLoginClick = () => {
@@ -187,41 +200,62 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
               </span>
             </div>
 
-            <div className="my-6 flex flex-col items-center">
-              <div
-                onClick={() => setActiveView('qr-checkin')}
-                title="Click to open QR Scanner Station"
-                className="relative rounded-3xl bg-white p-5 shadow-2xl ring-4 ring-[#82C326]/60 cursor-pointer hover:scale-[1.02] transition-transform"
-              >
-                {qrSvg ? (
-                  <div
-                    className="h-52 w-52 sm:h-60 sm:w-60 [&>svg]:h-full [&>svg]:w-full"
-                    dangerouslySetInnerHTML={{ __html: qrSvg }}
-                  />
-                ) : (
-                  <div className="h-52 w-52 sm:h-60 sm:w-60 flex items-center justify-center">
-                    <QrCode className="h-28 w-28 text-[#086938]" />
-                  </div>
-                )}
+            {showLiveCamera ? (
+              <div className="my-5 w-full">
+                <LiveQrCameraScanner
+                  onScan={runPunch}
+                  disabled={!isAuthenticated || isProcessing}
+                  compact={true}
+                />
               </div>
-              <p className="mt-4 text-sm sm:text-base font-black text-white">
-                Scan QR Code to Clock In / Out
-              </p>
-              <p className="mt-1 text-xs text-emerald-100/80 max-w-sm">
-                Works for both Client Membership QR Passes and Staff Attendance QR Badges. Automatically resets for the next person.
-              </p>
-              <span className="mt-2 font-mono text-[10px] text-emerald-300/80 bg-emerald-950/60 px-2.5 py-1 rounded-lg border border-emerald-700/40">
-                {kioskCode.slice(0, 46)}...
-              </span>
-            </div>
+            ) : (
+              <div className="my-6 flex flex-col items-center">
+                <div
+                  onClick={() => setShowLiveCamera(true)}
+                  title="Click to activate Live Camera QR Scanner"
+                  className="relative rounded-3xl bg-white p-5 shadow-2xl ring-4 ring-[#82C326]/60 cursor-pointer hover:scale-[1.02] transition-transform"
+                >
+                  {qrSvg ? (
+                    <div
+                      className="h-52 w-52 sm:h-60 sm:w-60 [&>svg]:h-full [&>svg]:w-full"
+                      dangerouslySetInnerHTML={{ __html: qrSvg }}
+                    />
+                  ) : (
+                    <div className="h-52 w-52 sm:h-60 sm:w-60 flex items-center justify-center">
+                      <QrCode className="h-28 w-28 text-[#086938]" />
+                    </div>
+                  )}
+                </div>
+                <p className="mt-4 text-sm sm:text-base font-black text-white">
+                  Scan QR Code to Clock In / Out
+                </p>
+                <p className="mt-1 text-xs text-emerald-100/80 max-w-sm">
+                  Works for both Client Membership QR Passes and Staff Attendance QR Badges. Automatically resets for the next person.
+                </p>
+                <span className="mt-2 font-mono text-[10px] text-emerald-300/80 bg-emerald-950/60 px-2.5 py-1 rounded-lg border border-emerald-700/40">
+                  {kioskCode.slice(0, 46)}...
+                </span>
+              </div>
+            )}
 
-            <button
-              onClick={() => setActiveView('qr-checkin')}
-              className="w-full flex items-center justify-center gap-2 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold text-white transition-all cursor-pointer"
-            >
-              <ScanLine className="h-4 w-4 text-[#82C326]" />
-              <span>Open Camera Scanner Station</span>
-            </button>
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowLiveCamera(prev => !prev)}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#82C326] hover:bg-[#91d42f] px-4 py-2.5 text-xs font-black text-[#082418] transition-all cursor-pointer"
+              >
+                <ScanLine className="h-4 w-4" />
+                <span>{showLiveCamera ? 'Show Gate QR Code' : 'Live Camera QR Scan'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('qr-checkin')}
+                className="flex items-center justify-center gap-2 rounded-xl border border-white/30 bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold text-white transition-all cursor-pointer"
+              >
+                <QrCode className="h-4 w-4 text-[#82C326]" />
+                <span>Full Scanner Station</span>
+              </button>
+            </div>
           </div>
 
           {/* Right: Clock In/Out Button + Login Button */}
@@ -326,6 +360,8 @@ export const OnboardingPage: React.FC<OnboardingPageProps> = ({
         name={clockPopup?.name || ''}
         code={clockPopup?.code}
         message={clockPopup?.message}
+        lowCycleDaysRemaining={clockPopup?.lowCycleDaysRemaining}
+        lateMinutes={clockPopup?.lateMinutes}
         countdownSeconds={4}
         onDone={handleClosePopupAndWaitNext}
         onGoToLogin={handleLoginClick}

@@ -26,6 +26,7 @@ import {
 import { ROLE_DEFAULT_PAGES } from '../data/seedData';
 import { verifyAndDecryptToken } from '../utils/qrSecurity';
 import { getLocalDateStr, formatDurationCompact } from '../utils/attendanceUtils';
+import { playLowCycleAlertBeep, playClockSuccessChime } from '../utils/audioAlerts';
 import {
   signInWithGoogleForCloudSync,
   signOutCloudSync,
@@ -78,6 +79,15 @@ interface ClockPunchResult {
   name?: string;
   code?: string;
   message: string;
+  lowCycleDaysRemaining?: number;
+  lateMinutes?: number;
+}
+
+export interface DailyAttendanceAuditSummary {
+  date: string;
+  absentClients: Member[];
+  absentStaff: UserProfile[];
+  lateStaff: { user: UserProfile; clock: StaffClockRecord }[];
 }
 
 export interface CreateStaffInput {
@@ -87,6 +97,7 @@ export interface CreateStaffInput {
   departmentName?: string;
   phone?: string;
   pin?: string;
+  shiftStartTime?: string;
   assignedPages?: string[];
   coachTitle?: string;
   experienceYears?: number;
@@ -166,11 +177,12 @@ interface AppContextType {
   initializeClinicTemplates: () => Promise<{ seededDepartments: number; seededPlans: number }>;
   updateUserRoleAndPages: (userId: string, role: Role, assignedPages: string[]) => void;
   createStaffUser: (data: CreateStaffInput) => UserProfile;
-  checkInMember: (memberId: string) => { success: boolean; message: string; member?: Member };
+  checkInMember: (memberId: string) => { success: boolean; message: string; member?: Member; lowCycleDaysRemaining?: number };
   checkOutMember: (memberId: string) => { success: boolean; message: string; duration?: number };
   toggleStaffClock: (userId: string, method?: 'QR' | 'PIN') => ClockPunchResult;
   clockInOutByPinOrQr: (codeOrPin: string) => ClockPunchResult;
-  registerMember: (data: Partial<Member> & { planId: string; pin?: string }) => Member;
+  runDailyAttendanceAudit: (targetDateStr?: string, sendNotifications?: boolean) => DailyAttendanceAuditSummary;
+  registerMember: (data: Partial<Member> & { planId: string; pin?: string; amountPaid?: number }) => Member;
   updateMemberProfile: (memberId: string, updates: Partial<Member>) => void;
   logClientProgress: (input: LogProgressInput) => void;
   addWorkoutSession: (session: Omit<WorkoutSession, 'id'>) => WorkoutSession;
@@ -212,6 +224,7 @@ function getDefaultLandingView(role: Role, allowedPages?: string[]): string {
     member: 'client-portal',
     dept_lead: 'departments',
     dept_staff: 'deliverables',
+    ordinary_staff: 'attendance',
     finance_reviewer: 'expenses',
     procurement_reviewer: 'requests',
     facilities_reviewer: 'requests'
@@ -542,7 +555,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       pin,
       staffQrValue: `TH-FITDESK:STAFF:${code}:${data.name.trim().toUpperCase().replace(/\s+/g, '_')}`,
       isCurrentlyClockedIn: false,
-      assignedPages: data.assignedPages || ROLE_DEFAULT_PAGES[data.role] || ['dashboard'],
+      shiftStartTime: data.shiftStartTime?.trim() || '08:00',
+      assignedPages: data.assignedPages ?? ROLE_DEFAULT_PAGES[data.role] ?? [],
       coachTitle: data.coachTitle?.trim() || (data.role === 'trainer' ? 'Certified Personal Trainer & Wellness Coach' : undefined),
       experienceYears: data.experienceYears,
       bio: data.bio?.trim() || undefined,
@@ -712,6 +726,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       member.email
     );
 
+    if (newDaysRemaining <= 5) {
+      playLowCycleAlertBeep();
+      addNotification(
+        `Low Billing Cycle Alert — ${member.fullName}`,
+        `${member.fullName} (${member.memberNumber}) has only ${newDaysRemaining} ${newDaysRemaining === 1 ? 'day' : 'days'} remaining on ${member.currentPlanName}. Renewal is due soon.`,
+        'alert',
+        member.email
+      );
+    } else {
+      playClockSuccessChime();
+    }
+
     try {
       confetti({
         particleCount: 50,
@@ -726,7 +752,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return {
       success: true,
       message: `Clock-In confirmed at ${timeStr}. Day ${newDaysPresent} recorded • ${newDaysRemaining} days remaining.`,
-      member: updatedMember
+      member: updatedMember,
+      lowCycleDaysRemaining: newDaysRemaining <= 5 ? newDaysRemaining : undefined
     };
   };
 
@@ -797,6 +824,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       'info',
       member.email
     );
+    playClockSuccessChime();
 
     return {
       success: true,
@@ -848,6 +876,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const compactDuration = formatDurationCompact(elapsedSeconds);
       addAuditEvent('StaffClock', staff.id, 'Staff Clock-Out', `${staff.name} (${staff.staffCode}) clocked out via ${method} (${compactDuration}).`);
       addNotification('Staff Clocked Out', `${staff.name} clocked out at ${timeStr} (${compactDuration}).`, 'info');
+      playClockSuccessChime();
       return {
         success: true,
         entityType: 'staff',
@@ -857,6 +886,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         message: `${staff.name} (${staff.staffCode}) clocked OUT at ${timeStr}. Shift logged: ${compactDuration}.`
       };
     } else {
+      // Compute late-coming against configured shift start time (default 08:00)
+      const expectedShiftStart = staff.shiftStartTime || '08:00';
+      const [expH, expM] = expectedShiftStart.split(':').map(n => parseInt(n, 10));
+      const expectedTotalMinutes =
+        (Number.isFinite(expH) ? expH : 8) * 60 + (Number.isFinite(expM) ? expM : 0);
+      const actualTotalMinutes = now.getHours() * 60 + now.getMinutes();
+      const lateMinutes = Math.max(0, actualTotalMinutes - expectedTotalMinutes);
+      const isLate = lateMinutes > 0;
+
       const newClock: StaffClockRecord = {
         id: `stf-clk-${nowMs}`,
         userId: staff.id,
@@ -866,7 +904,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         date: dateStr,
         clockInTime: timeStr,
         clockInTimestamp: nowMs,
-        method
+        method,
+        expectedShiftStart,
+        isLate,
+        lateMinutes
       };
       setUsers(prev =>
         prev.map(u => (u.id === staff.id ? { ...u, isCurrentlyClockedIn: true, lastClockInTime: timeStr } : u))
@@ -878,8 +919,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setStaffClockHistory(prev => [newClock, ...prev]);
       void fsCreateStaffClock(newClock).catch(() => {});
 
-      addAuditEvent('StaffClock', staff.id, 'Staff Clock-In', `${staff.name} (${staff.staffCode}) clocked in via ${method}.`);
-      addNotification('Staff Clocked In', `${staff.name} started shift at ${timeStr}.`, 'success');
+      addAuditEvent(
+        'StaffClock',
+        staff.id,
+        isLate ? 'Staff Late Clock-In' : 'Staff Clock-In',
+        `${staff.name} (${staff.staffCode}) clocked in via ${method} at ${timeStr}${isLate ? ` (+${lateMinutes} min late vs ${expectedShiftStart})` : ' (On Time)'}.`
+      );
+      if (isLate) {
+        addNotification(
+          `Staff Late Arrival — ${staff.name}`,
+          `${staff.name} (${staff.staffCode || 'Staff'}) clocked in at ${timeStr} (+${lateMinutes} mins late; shift start ${expectedShiftStart}).`,
+          'warning',
+          staff.email
+        );
+      } else {
+        addNotification('Staff Clocked In', `${staff.name} started shift on time at ${timeStr}.`, 'success');
+      }
+      playClockSuccessChime();
       try {
         confetti({ particleCount: 45, spread: 55, origin: { y: 0.7 }, colors: ['#8CE024', '#086938'] });
       } catch {
@@ -891,7 +947,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         action: 'clock-in',
         name: staff.name,
         code: staff.staffCode,
-        message: `Welcome ${staff.name}! Staff Clock-In confirmed at ${timeStr}.`
+        lateMinutes: isLate ? lateMinutes : undefined,
+        message: isLate
+          ? `Welcome ${staff.name}! Clock-In confirmed at ${timeStr} (Late by ${lateMinutes} min; shift start ${expectedShiftStart}).`
+          : `Welcome ${staff.name}! Staff Clock-In confirmed on time at ${timeStr}.`
       };
     }
   };
@@ -921,14 +980,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         mem => mem.id === decrypted.payload?.memberId || mem.memberNumber === decrypted.payload?.memberNumber
       );
       if (m) {
-        const res = m.isCurrentlyCheckedIn ? checkOutMember(m.id) : checkInMember(m.id);
+        const wasInside = m.isCurrentlyCheckedIn;
+        const res = wasInside ? checkOutMember(m.id) : checkInMember(m.id);
         return {
           success: res.success,
           entityType: 'client',
-          action: m.isCurrentlyCheckedIn ? 'clock-out' : 'clock-in',
+          action: wasInside ? 'clock-out' : 'clock-in',
           name: m.fullName,
           code: m.memberNumber,
-          message: res.message
+          message: res.message,
+          lowCycleDaysRemaining: !wasInside && 'lowCycleDaysRemaining' in res ? res.lowCycleDaysRemaining : undefined
         };
       }
     }
@@ -941,14 +1002,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         m.fullName.toLowerCase() === queryStr.toLowerCase()
     );
     if (memberMatch) {
-      const res = memberMatch.isCurrentlyCheckedIn ? checkOutMember(memberMatch.id) : checkInMember(memberMatch.id);
+      const wasInside = memberMatch.isCurrentlyCheckedIn;
+      const res = wasInside ? checkOutMember(memberMatch.id) : checkInMember(memberMatch.id);
       return {
         success: res.success,
         entityType: 'client',
-        action: memberMatch.isCurrentlyCheckedIn ? 'clock-out' : 'clock-in',
+        action: wasInside ? 'clock-out' : 'clock-in',
         name: memberMatch.fullName,
         code: memberMatch.memberNumber,
-        message: res.message
+        message: res.message,
+        lowCycleDaysRemaining: !wasInside && 'lowCycleDaysRemaining' in res ? res.lowCycleDaysRemaining : undefined
       };
     }
 
@@ -970,8 +1033,85 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   };
 
+  // DAILY CLIENT ABSENTEEISM & STAFF LATE-COMING / ABSENTEEISM AUDIT
+  const runDailyAttendanceAudit = (
+    targetDateStr?: string,
+    sendNotifications = true
+  ): DailyAttendanceAuditSummary => {
+    const dateKey = targetDateStr || getLocalDateStr();
+    const presentMemberIds = new Set(
+      attendance
+        .filter(a => a.date === dateKey && a.status === 'present')
+        .flatMap(a => [a.memberId, a.memberNumber])
+    );
+
+    const absentClients = members.filter(
+      m =>
+        (m.status === 'Active' || m.status === 'Expiring Soon') &&
+        m.joinedDate <= dateKey &&
+        !presentMemberIds.has(m.id) &&
+        !presentMemberIds.has(m.memberNumber)
+    );
+
+    const staffList = users.filter(u => u.role !== 'member');
+    const clocksOnDate = staffClockHistory.filter(c => c.date === dateKey);
+    const clockedInStaffIds = new Set(clocksOnDate.map(c => c.userId));
+
+    const absentStaff = staffList.filter(s => !clockedInStaffIds.has(s.id));
+    const lateStaff: { user: UserProfile; clock: StaffClockRecord }[] = [];
+    staffList.forEach(s => {
+      const firstClock = clocksOnDate
+        .filter(c => c.userId === s.id)
+        .sort((a, b) => (a.clockInTimestamp || 0) - (b.clockInTimestamp || 0))[0];
+      if (!firstClock) return;
+      if (firstClock.isLate) {
+        lateStaff.push({ user: s, clock: firstClock });
+      }
+    });
+
+    if (sendNotifications) {
+      if (absentClients.length > 0) {
+        const previewNames = absentClients.slice(0, 5).map(c => c.fullName).join(', ');
+        const extra = absentClients.length > 5 ? ` +${absentClients.length - 5} more` : '';
+        addNotification(
+          `Client Absenteeism Alert (${dateKey})`,
+          `${absentClients.length} active ${absentClients.length === 1 ? 'client did' : 'clients did'} not clock in on ${dateKey}: ${previewNames}${extra}.`,
+          'warning'
+        );
+      }
+
+      if (absentStaff.length > 0 || lateStaff.length > 0) {
+        const parts: string[] = [];
+        if (absentStaff.length > 0) {
+          parts.push(
+            `${absentStaff.length} absent (${absentStaff.slice(0, 4).map(s => s.name).join(', ')}${absentStaff.length > 4 ? '...' : ''})`
+          );
+        }
+        if (lateStaff.length > 0) {
+          parts.push(
+            `${lateStaff.length} late (${lateStaff.slice(0, 4).map(l => `${l.user.name} +${l.clock.lateMinutes || 0}m`).join(', ')})`
+          );
+        }
+        addNotification(
+          `Staff Attendance & Late Report (${dateKey})`,
+          `Daily staff audit for ${dateKey}: ${parts.join(' • ')}.`,
+          'alert'
+        );
+      }
+
+      addAuditEvent(
+        'Attendance',
+        `audit-${dateKey}`,
+        'Daily Absenteeism & Punctuality Audit',
+        `Checked ${dateKey}: ${absentClients.length} absent clients, ${absentStaff.length} absent staff, ${lateStaff.length} late staff.`
+      );
+    }
+
+    return { date: dateKey, absentClients, absentStaff, lateStaff };
+  };
+
   // REGISTER NEW MEMBER + CLIENT PORTAL ACCOUNT + CYCLE #1 + BASELINE METRIC
-  const registerMember = (data: Partial<Member> & { planId: string; pin?: string }): Member => {
+  const registerMember = (data: Partial<Member> & { planId: string; pin?: string; amountPaid?: number }): Member => {
     const count = members.length + 1;
     const memberNumber = `THF${10000 + count}`;
     const plan = plans.find(p => p.id === data.planId) || plans[0] || {
@@ -1038,6 +1178,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       allergies: data.allergies?.trim() || 'None',
       nin: data.nin?.trim() || data.fitnessAssessment?.nin?.trim() || undefined,
       maritalStatus: data.maritalStatus?.trim() || data.fitnessAssessment?.maritalStatus?.trim() || undefined,
+      afitProfileId: data.afitProfileId?.trim() || undefined,
       fitnessAssessment: data.fitnessAssessment,
       fitnessAssessments: data.fitnessAssessment ? [data.fitnessAssessment] : undefined
     };
@@ -1059,6 +1200,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setUsers(prev => [clientPortalAccount, ...prev]);
     void fsCreateWorkspaceUser(clientPortalAccount, isAdminRole(currentUser.role)).catch(() => {});
 
+    const resolvedAmountPaid =
+      data.amountPaid !== undefined && Number.isFinite(Number(data.amountPaid)) && Number(data.amountPaid) >= 0
+        ? Number(data.amountPaid)
+        : plan.price;
+    const computedDiscount = Math.max(0, plan.price - resolvedAmountPaid);
+
     const cycle1: MembershipCycle = {
       id: `cyc-${Date.now()}`,
       memberId: newMember.id,
@@ -1067,8 +1214,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       planName: plan.name,
       startDate: todayStr,
       endDate: renewalStr,
-      amountPaid: plan.price,
-      discount: 0,
+      amountPaid: resolvedAmountPaid,
+      discount: computedDiscount,
       trainerId: newMember.trainerId,
       trainerName: newMember.trainerName,
       attendanceDays: 0,
@@ -1582,6 +1729,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         checkOutMember,
         toggleStaffClock,
         clockInOutByPinOrQr,
+        runDailyAttendanceAudit,
         registerMember,
         updateMemberProfile,
         logClientProgress,

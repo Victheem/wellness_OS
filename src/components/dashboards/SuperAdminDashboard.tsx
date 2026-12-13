@@ -21,7 +21,9 @@ import {
   SlidersHorizontal,
   UserPlus,
   CheckCircle2,
-  Activity
+  Activity,
+  AlertTriangle,
+  Bell
 } from 'lucide-react';
 
 function getTimeGreeting(): string {
@@ -45,18 +47,21 @@ export const SuperAdminDashboard: React.FC = () => {
     plans,
     cycles,
     attendance,
+    staffClockHistory,
     requests,
     expenses,
     inventory,
     reports,
     auditLogs,
     reviewDepartmentReport,
+    runDailyAttendanceAudit,
     setActiveView,
     setSelectedMemberId,
     setIsCheckInOutModalOpen
   } = useApp();
 
   const [revenueRange, setRevenueRange] = useState<'This Month' | 'Last Month' | 'Year to Date'>('This Month');
+  const [auditSentBanner, setAuditSentBanner] = useState<string | null>(null);
 
   const todayStr = getLocalDateStr();
   const now = new Date();
@@ -192,8 +197,33 @@ export const SuperAdminDashboard: React.FC = () => {
     [requests]
   );
 
-  const staffCount = users.filter(u => u.role !== 'member').length;
+  const staffUsersList = useMemo(() => users.filter(u => u.role !== 'member'), [users]);
+  const staffCount = staffUsersList.length;
   const coachCount = users.filter(u => u.role === 'trainer').length;
+
+  // Live Daily Absenteeism, Staff Late-Coming & 5-Day Low-Cycle Metrics
+  const liveOpsAlerts = useMemo(() => {
+    const presentIds = new Set(
+      todayAttendance.filter(a => a.status === 'present').flatMap(a => [a.memberId, a.memberNumber])
+    );
+    const absentClientsToday = activeMembersList.filter(
+      m => m.joinedDate <= todayStr && !presentIds.has(m.id) && !presentIds.has(m.memberNumber)
+    );
+    const todayStaffClocks = staffClockHistory.filter(c => c.date === todayStr);
+    const clockedStaffIds = new Set(todayStaffClocks.map(c => c.userId));
+    const absentStaffToday = staffUsersList.filter(s => !clockedStaffIds.has(s.id));
+    const lateStaffToday = todayStaffClocks.filter(c => c.isLate);
+    const lowCycleClients = members.filter(m => m.daysRemaining > 0 && m.daysRemaining <= 5);
+    return { absentClientsToday, absentStaffToday, lateStaffToday, lowCycleClients };
+  }, [activeMembersList, members, staffClockHistory, staffUsersList, todayAttendance, todayStr]);
+
+  const handleRunTodayAudit = () => {
+    const res = runDailyAttendanceAudit(todayStr, true);
+    setAuditSentBanner(
+      `Daily audit dispatched: ${res.absentClients.length} absent clients, ${res.absentStaff.length} absent staff, ${res.lateStaff.length} late staff.`
+    );
+    setTimeout(() => setAuditSentBanner(null), 5000);
+  };
 
   // Live Peak Hours Heatmap computed from real attendance timestamps
   const heatmapData = useMemo(() => {
@@ -255,6 +285,14 @@ export const SuperAdminDashboard: React.FC = () => {
           </button>
 
           <button
+            onClick={handleRunTodayAudit}
+            className="flex items-center gap-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 transition-all shadow-xs cursor-pointer"
+          >
+            <Bell className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <span>Run Daily Absence Audit</span>
+          </button>
+
+          <button
             onClick={() => setIsCheckInOutModalOpen(true)}
             className="flex items-center gap-1.5 rounded-xl bg-[#15803D] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#166534] transition-all cursor-pointer"
           >
@@ -263,6 +301,103 @@ export const SuperAdminDashboard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {auditSentBanner && (
+        <div className="rounded-2xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 p-3.5 text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-[#086938] dark:text-[#82C326] shrink-0" />
+          <span>{auditSentBanner}</span>
+        </div>
+      )}
+
+      {/* Live Daily Absenteeism, Staff Punctuality & 5-Day Low-Cycle Alert Bar */}
+      {(liveOpsAlerts.absentClientsToday.length > 0 ||
+        liveOpsAlerts.absentStaffToday.length > 0 ||
+        liveOpsAlerts.lateStaffToday.length > 0 ||
+        liveOpsAlerts.lowCycleClients.length > 0) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveView('attendance')}
+            className="text-left rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/60 dark:bg-rose-950/20 p-3.5 hover:border-rose-400 transition-all cursor-pointer"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase text-rose-600 dark:text-rose-400">
+                Clients Not Yet In Today
+              </span>
+              <AlertTriangle className="h-4 w-4 text-rose-500" />
+            </div>
+            <p className="text-xl font-black text-rose-700 dark:text-rose-300 mt-1">
+              {liveOpsAlerts.absentClientsToday.length}
+            </p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+              Open Attendance &amp; Absenteeism Report →
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('attendance')}
+            className="text-left rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 p-3.5 hover:border-amber-400 transition-all cursor-pointer"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase text-amber-700 dark:text-amber-400">
+                Staff Late Today
+              </span>
+              <Clock className="h-4 w-4 text-amber-500" />
+            </div>
+            <p className="text-xl font-black text-amber-700 dark:text-amber-300 mt-1">
+              {liveOpsAlerts.lateStaffToday.length}
+            </p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+              {liveOpsAlerts.lateStaffToday[0]
+                ? `${liveOpsAlerts.lateStaffToday[0].userName} (+${liveOpsAlerts.lateStaffToday[0].lateMinutes || 0}m)`
+                : 'No late arrivals logged'}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('attendance')}
+            className="text-left rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 p-3.5 hover:border-rose-400 transition-all cursor-pointer"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase text-rose-600 dark:text-rose-400">
+                Staff Absent Today
+              </span>
+              <Users className="h-4 w-4 text-rose-500" />
+            </div>
+            <p className="text-xl font-black text-rose-700 dark:text-rose-300 mt-1">
+              {liveOpsAlerts.absentStaffToday.length}
+            </p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+              {liveOpsAlerts.absentStaffToday[0]
+                ? liveOpsAlerts.absentStaffToday.slice(0, 2).map(s => s.name).join(', ')
+                : 'All staff clocked in'}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('clients')}
+            className="text-left rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 hover:border-amber-500 transition-all cursor-pointer"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase text-amber-800 dark:text-amber-300">
+                Low Billing Cycle (≤ 5 Days)
+              </span>
+              <Bell className="h-4 w-4 text-amber-600" />
+            </div>
+            <p className="text-xl font-black text-amber-800 dark:text-amber-200 mt-1">
+              {liveOpsAlerts.lowCycleClients.length}
+            </p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+              {liveOpsAlerts.lowCycleClients[0]
+                ? `${liveOpsAlerts.lowCycleClients[0].fullName} (${liveOpsAlerts.lowCycleClients[0].daysRemaining}d left)`
+                : 'No urgent renewals'}
+            </p>
+          </button>
+        </div>
+      )}
 
       {/* Incoming Uploaded Staff & Coach Reports Panel */}
       {reports.length > 0 && (

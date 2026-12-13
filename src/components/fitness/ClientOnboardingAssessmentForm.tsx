@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 export interface ClientOnboardingSubmission {
-  memberData: Partial<Member> & { planId: string; pin: string };
+  memberData: Partial<Member> & { planId: string; pin: string; amountPaid?: number };
   assessment: FitnessAssessmentForm;
 }
 
@@ -196,7 +196,10 @@ export const ClientOnboardingAssessmentForm: React.FC<ClientOnboardingAssessment
     createDefaultFitnessAssessment(assessorName, existingMemberCount)
   );
   const [portalEmail, setPortalEmail] = useState('');
-  const [planId, setPlanId] = useState(plans[1]?.id || plans[0]?.id || 'plan-standard');
+  const initialPlan = plans[1] || plans[0];
+  const [planId, setPlanId] = useState(initialPlan?.id || 'plan-standard');
+  const [amountPaid, setAmountPaid] = useState(String(initialPlan?.price ?? 15000));
+  const [afitProfileId, setAfitProfileId] = useState('');
   const [targetWeight, setTargetWeight] = useState('');
   const [bloodGroup, setBloodGroup] = useState('O+');
   const [pin, setPin] = useState(() => String(Math.floor(1000 + Math.random() * 8999)));
@@ -256,7 +259,8 @@ export const ClientOnboardingAssessmentForm: React.FC<ClientOnboardingAssessment
       clientName: cleanName
     };
 
-    const memberData: Partial<Member> & { planId: string; pin: string } = {
+    const parsedAmountPaid = parseFloat(amountPaid);
+    const memberData: Partial<Member> & { planId: string; pin: string; amountPaid?: number } = {
       fullName: cleanName,
       email: generatedEmail,
       phone: form.phoneWhatsapp.trim(),
@@ -264,6 +268,7 @@ export const ClientOnboardingAssessmentForm: React.FC<ClientOnboardingAssessment
       dob: form.dobAge.trim(),
       nin: form.nin.trim(),
       maritalStatus: form.maritalStatus.trim(),
+      afitProfileId: afitProfileId.trim() || undefined,
       bloodGroup,
       height: form.vitals.heightCm ? `${form.vitals.heightCm} cm` : '',
       currentWeight,
@@ -284,6 +289,7 @@ export const ClientOnboardingAssessmentForm: React.FC<ClientOnboardingAssessment
       trainerId: assessorId,
       trainerName: form.assessorCoach.trim() || assessorName,
       planId,
+      amountPaid: Number.isFinite(parsedAmountPaid) && parsedAmountPaid >= 0 ? parsedAmountPaid : undefined,
       pin: /^\d{4}$/.test(pin) ? pin : String(Math.floor(1000 + Math.random() * 8999)),
       fitnessAssessment: finalizedAssessment
     };
@@ -380,7 +386,12 @@ export const ClientOnboardingAssessmentForm: React.FC<ClientOnboardingAssessment
             </label>
             <select
               value={planId}
-              onChange={e => setPlanId(e.target.value)}
+              onChange={e => {
+                const nextId = e.target.value;
+                setPlanId(nextId);
+                const found = plans.find(p => p.id === nextId);
+                if (found) setAmountPaid(String(found.price));
+              }}
               className={inputCls}
             >
               {plans.map(p => (
@@ -389,6 +400,21 @@ export const ClientOnboardingAssessmentForm: React.FC<ClientOnboardingAssessment
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Amount Paid (₦) *
+            </label>
+            <input
+              type="number"
+              min={0}
+              required
+              value={amountPaid}
+              onChange={e => setAmountPaid(e.target.value)}
+              placeholder="e.g. 15000"
+              className={inputCls}
+            />
           </div>
 
           <div>
@@ -417,6 +443,20 @@ export const ClientOnboardingAssessmentForm: React.FC<ClientOnboardingAssessment
               value={pin}
               onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
               className="w-full rounded-xl border-2 border-emerald-400 dark:border-emerald-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono font-black text-[#086938] dark:text-[#82C326] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              AFit Profile ID (Optional)
+            </label>
+            <input
+              type="text"
+              maxLength={120}
+              value={afitProfileId}
+              onChange={e => setAfitProfileId(e.target.value)}
+              placeholder="e.g. AFIT-JOHN-01 or AFit username"
+              className={inputCls}
             />
           </div>
         </div>

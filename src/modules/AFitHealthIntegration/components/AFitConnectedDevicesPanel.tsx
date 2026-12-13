@@ -41,6 +41,7 @@ import { useAFitSync } from '../useAFitSync';
 
 interface AFitConnectedDevicesPanelProps {
   identity: MemberIdentityContext;
+  onSaveAfitProfileId?: (afitProfileId: string) => void;
   onRecordConfirmed?: (record: AFitBodyCompositionRecord) => void;
 }
 
@@ -71,6 +72,7 @@ function platformLabel(platform: AFitPlatform): string {
 
 export const AFitConnectedDevicesPanel: React.FC<AFitConnectedDevicesPanelProps> = ({
   identity,
+  onSaveAfitProfileId,
   onRecordConfirmed
 }) => {
   const {
@@ -111,6 +113,8 @@ export const AFitConnectedDevicesPanel: React.FC<AFitConnectedDevicesPanelProps>
     'none' | 'permissions' | 'history' | 'upload'
   >('none');
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
+  const [afitIdInput, setAfitIdInput] = useState(identity.afitProfileId || '');
+  const [handshakeNotice, setHandshakeNotice] = useState<string | null>(null);
 
   if (!enabled) return null;
 
@@ -281,6 +285,65 @@ export const AFitConnectedDevicesPanel: React.FC<AFitConnectedDevicesPanelProps>
             </button>
           )}
         </div>
+      </div>
+
+      {/* AFit Profile ID & Hub Handshake Bar */}
+      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-2.5 text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <p className="font-black text-slate-900 dark:text-white">
+              AFit Profile ID &amp; Cloud Hub Handshake
+            </p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+              Enter your AFit App Profile ID or username to link and auto-match your body composition readings from Apple Health, Health Connect, or AFit Export uploads.
+            </p>
+          </div>
+          {identity.afitProfileId && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950 px-2.5 py-1 text-[10px] font-mono font-black text-[#086938] dark:text-[#82C326] shrink-0">
+              Linked ID: {identity.afitProfileId}
+            </span>
+          )}
+        </div>
+
+        <form
+          onSubmit={async e => {
+            e.preventDefault();
+            const cleanId = afitIdInput.trim();
+            if (!cleanId) return;
+            onSaveAfitProfileId?.(cleanId);
+            setHandshakeNotice(
+              `AFit Profile ID "${cleanId}" saved and linked to ${identity.memberNumber}.`
+            );
+            if (isConnected && connection?.platform !== 'file_export') {
+              await synchronizeNow('manual');
+            }
+          }}
+          className="flex flex-col sm:flex-row gap-2"
+        >
+          <input
+            type="text"
+            maxLength={120}
+            value={afitIdInput}
+            onChange={e => setAfitIdInput(e.target.value)}
+            placeholder="Enter Client AFit Profile ID or Username (e.g. AFIT-JOHN-01)..."
+            className="flex-1 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white focus:border-[#086938] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={isSyncing || !afitIdInput.trim()}
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-[#086938] hover:bg-[#064e29] disabled:opacity-50 px-4 py-2 text-xs font-black text-white shadow-xs cursor-pointer shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>Save &amp; Sync Handshake</span>
+          </button>
+        </form>
+
+        {handshakeNotice && (
+          <p className="text-[11px] font-bold text-[#086938] dark:text-[#82C326] flex items-center gap-1.5">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>{handshakeNotice}</span>
+          </p>
+        )}
       </div>
 
       {/* Header Row */}

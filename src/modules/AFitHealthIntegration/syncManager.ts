@@ -29,6 +29,7 @@ export interface MemberIdentityContext {
   memberNumber: string;
   fullName: string;
   currentWeightKg?: number;
+  afitProfileId?: string;
 }
 
 export interface SyncExecutionResult {
@@ -546,6 +547,17 @@ export class AFitSyncManager {
     let duplicatesSkipped = 0;
 
     for (const candidate of normalized) {
+      if (
+        identity.afitProfileId &&
+        candidate.sourceProfileLabel &&
+        candidate.sourceProfileLabel.trim().toLowerCase() ===
+          identity.afitProfileId.trim().toLowerCase()
+      ) {
+        candidate.ownershipStatus = 'confirmed';
+        candidate.ambiguityReason = undefined;
+        candidate.confirmedByUserId = identity.userId;
+        candidate.confirmedAt = new Date().toISOString();
+      }
       if (isDuplicateRecord(candidate, [...existingRecords, ...uniqueNew])) {
         duplicatesSkipped++;
       } else {

@@ -98,7 +98,7 @@ service cloud.firestore {
         isValidEmailKey(data.email) &&
         data.role in [
           'super_admin', 'org_admin', 'gym_admin', 'receptionist', 'trainer',
-          'dept_lead', 'dept_staff', 'finance_reviewer', 'procurement_reviewer',
+          'dept_lead', 'dept_staff', 'ordinary_staff', 'finance_reviewer', 'procurement_reviewer',
           'facilities_reviewer', 'member'
         ] &&
         isValidId(data.workspaceUserId) &&
@@ -112,7 +112,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'uid', 'name', 'email', 'role', 'departmentId', 'departmentName',
           'phone', 'avatarUrl', 'memberId', 'staffCode', 'pin', 'staffQrValue',
-          'isCurrentlyClockedIn', 'lastClockInTime', 'lastClockOutTime',
+          'shiftStartTime', 'isCurrentlyClockedIn', 'lastClockInTime', 'lastClockOutTime',
           'assignedPages', 'coachTitle', 'experienceYears', 'bio', 'philosophy',
           'certifications', 'specialties', 'studioLocation', 'availableHours',
           'languages', 'createdAt', 'updatedAt'
@@ -123,7 +123,7 @@ service cloud.firestore {
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         data.role in [
           'super_admin', 'org_admin', 'gym_admin', 'receptionist', 'trainer',
-          'dept_lead', 'dept_staff', 'finance_reviewer', 'procurement_reviewer',
+          'dept_lead', 'dept_staff', 'ordinary_staff', 'finance_reviewer', 'procurement_reviewer',
           'facilities_reviewer', 'member'
         ] &&
         isValidOptionalString(data, 'departmentId', 128) &&
@@ -134,6 +134,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'staffCode', 64) &&
         isValidOptionalString(data, 'pin', 8) &&
         isValidOptionalString(data, 'staffQrValue', 240) &&
+        isValidOptionalString(data, 'shiftStartTime', 16) &&
         isValidOptionalBool(data, 'isCurrentlyClockedIn') &&
         isValidOptionalString(data, 'lastClockInTime', 64) &&
         isValidOptionalString(data, 'lastClockOutTime', 64) &&
@@ -194,7 +195,7 @@ service cloud.firestore {
           'monthlyAttendanceRate', 'qrCodeValue', 'isCurrentlyCheckedIn',
           'lastCheckInTime', 'lastCheckOutTime', 'activeSessionId', 'fitnessGoal',
           'allergies', 'nin', 'maritalStatus', 'fitnessAssessment', 'fitnessAssessments',
-          'createdAt', 'updatedAt'
+          'afitProfileId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.memberNumber is string && data.memberNumber.size() >= 1 && data.memberNumber.size() <= 64 &&
@@ -239,6 +240,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'maritalStatus', 40) &&
         (!('fitnessAssessment' in data) || (data.fitnessAssessment is map && data.fitnessAssessment.size() <= 30)) &&
         (!('fitnessAssessments' in data) || (data.fitnessAssessments is list && data.fitnessAssessments.size() <= 30)) &&
+        isValidOptionalString(data, 'afitProfileId', 120) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -354,6 +356,7 @@ service cloud.firestore {
           'id', 'userId', 'userName', 'staffCode', 'role', 'date', 'clockInTime',
           'clockOutTime', 'clockInTimestamp', 'clockOutTimestamp',
           'durationSeconds', 'durationMinutes', 'hoursLogged', 'method',
+          'expectedShiftStart', 'isLate', 'lateMinutes',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -370,6 +373,9 @@ service cloud.firestore {
         isValidOptionalNumber(data, 'durationMinutes', 0, 14400) &&
         isValidOptionalNumber(data, 'hoursLogged', 0, 240) &&
         data.method in ['QR', 'PIN'] &&
+        isValidOptionalString(data, 'expectedShiftStart', 16) &&
+        isValidOptionalBool(data, 'isLate') &&
+        isValidOptionalNumber(data, 'lateMinutes', 0, 1440) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -857,7 +863,9 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'isCurrentlyCheckedIn', 'lastCheckInTime', 'lastCheckOutTime',
               'activeSessionId', 'daysRemaining', 'totalDaysPresent',
-              'totalHoursLogged', 'workoutStreak', 'monthlyAttendanceRate', 'status', 'updatedAt'
+              'totalHoursLogged', 'workoutStreak', 'monthlyAttendanceRate', 'status',
+              'afitProfileId', 'currentWeight', 'bodyFat', 'muscleMass', 'bmi',
+              'restingHeartRate', 'updatedAt'
             ])
           )
         );
@@ -953,8 +961,9 @@ service cloud.firestore {
     match /metrics/{metricId} {
       allow get: if isVerifiedUser() && isValidId(metricId) && (existing().memberEmail == userEmail() || isStaff());
       allow list: if isVerifiedUser() && (existing().memberEmail == userEmail() || isStaff());
-      allow create: if isStaff() && isValidId(metricId) && isValidMetric(incoming()) &&
-        incoming().id == metricId && incoming().createdAt == request.time;
+      allow create: if isVerifiedUser() && isValidId(metricId) && isValidMetric(incoming()) &&
+        incoming().id == metricId && incoming().createdAt == request.time &&
+        (isStaff() || incoming().memberEmail == userEmail());
       allow update: if false;
       allow delete: if isAdmin() && isValidId(metricId);
     }

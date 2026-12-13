@@ -9,6 +9,7 @@ export type Role =
   | 'finance_reviewer'
   | 'procurement_reviewer'
   | 'facilities_reviewer'
+  | 'ordinary_staff'
   | 'member';
 
 export type DepartmentType =
@@ -36,6 +37,9 @@ export interface StaffClockRecord {
   durationMinutes?: number;
   hoursLogged?: number;
   method: 'QR' | 'PIN';
+  expectedShiftStart?: string;
+  isLate?: boolean;
+  lateMinutes?: number;
 }
 
 export interface UserProfile {
@@ -55,6 +59,7 @@ export interface UserProfile {
   isCurrentlyClockedIn?: boolean;
   lastClockInTime?: string;
   lastClockOutTime?: string;
+  shiftStartTime?: string; // Expected daily clock-in time e.g. "08:00"
   // Coach Bio Profile fields (populated by Super Admin when registering a coach)
   coachTitle?: string;
   experienceYears?: number;
@@ -179,6 +184,7 @@ export interface Member {
   allergies?: string;
   nin?: string;
   maritalStatus?: string;
+  afitProfileId?: string; // Client's AFit App Profile ID / Handle for Health Hub matching
   fitnessAssessment?: FitnessAssessmentForm;
   fitnessAssessments?: FitnessAssessmentForm[];
 }

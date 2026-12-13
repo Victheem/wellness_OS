@@ -22,7 +22,7 @@
           "type": "string",
           "enum": [
             "super_admin", "org_admin", "gym_admin", "receptionist", "trainer",
-            "dept_lead", "dept_staff", "finance_reviewer", "procurement_reviewer",
+            "dept_lead", "dept_staff", "ordinary_staff", "finance_reviewer", "procurement_reviewer",
             "facilities_reviewer", "member"
           ]
         },
@@ -45,7 +45,7 @@
           "type": "string",
           "enum": [
             "super_admin", "org_admin", "gym_admin", "receptionist", "trainer",
-            "dept_lead", "dept_staff", "finance_reviewer", "procurement_reviewer",
+            "dept_lead", "dept_staff", "ordinary_staff", "finance_reviewer", "procurement_reviewer",
             "facilities_reviewer", "member"
           ]
         },
@@ -57,6 +57,7 @@
         "staffCode": { "type": "string", "maxLength": 64 },
         "pin": { "type": "string", "maxLength": 8 },
         "staffQrValue": { "type": "string", "maxLength": 240 },
+        "shiftStartTime": { "type": "string", "maxLength": 16 },
         "isCurrentlyClockedIn": { "type": "boolean" },
         "lastClockInTime": { "type": "string", "maxLength": 64 },
         "lastClockOutTime": { "type": "string", "maxLength": 64 },
@@ -148,6 +149,7 @@
         "maritalStatus": { "type": "string", "maxLength": 40 },
         "fitnessAssessment": { "type": "object" },
         "fitnessAssessments": { "type": "array" },
+        "afitProfileId": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -272,6 +274,9 @@
         "durationMinutes": { "type": "number" },
         "hoursLogged": { "type": "number" },
         "method": { "type": "string", "enum": ["QR", "PIN"] },
+        "expectedShiftStart": { "type": "string", "maxLength": 16 },
+        "isLate": { "type": "boolean" },
+        "lateMinutes": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

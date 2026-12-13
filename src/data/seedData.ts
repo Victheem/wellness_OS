@@ -42,6 +42,7 @@ export const ROLE_DEFAULT_PAGES: Record<Role, string[]> = {
   finance_reviewer: ['dashboard', 'expenses', 'approvals', 'billing', 'reports-analytics', 'qr-checkin'],
   procurement_reviewer: ['dashboard', 'requests', 'inventory', 'approvals', 'departments', 'qr-checkin'],
   facilities_reviewer: ['dashboard', 'requests', 'inventory', 'deliverables', 'qr-checkin', 'reports-analytics'],
+  ordinary_staff: [],
   member: ['client-portal', 'qr-checkin', 'attendance', 'workouts', 'memberships', 'trainers']
 };
 

@@ -138,6 +138,7 @@ export const Sidebar: React.FC = () => {
     finance_reviewer: 'Finance Reviewer',
     procurement_reviewer: 'Procurement Reviewer',
     facilities_reviewer: 'Facilities Reviewer',
+    ordinary_staff: 'Ordinary Staff (Attendance)',
     member: 'Member / Client'
   };
 

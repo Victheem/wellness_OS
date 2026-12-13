@@ -29,7 +29,8 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'dept_staff', label: 'Department Staff' },
   { value: 'finance_reviewer', label: 'Finance Reviewer' },
   { value: 'procurement_reviewer', label: 'Procurement Reviewer' },
-  { value: 'facilities_reviewer', label: 'Facilities Reviewer' }
+  { value: 'facilities_reviewer', label: 'Facilities Reviewer' },
+  { value: 'ordinary_staff', label: 'Ordinary Staff (Attendance Only)' }
 ];
 
 export const SettingsView: React.FC = () => {
@@ -71,6 +72,7 @@ export const SettingsView: React.FC = () => {
   const [newStaffRole, setNewStaffRole] = useState<Role>('trainer');
   const [newStaffDept, setNewStaffDept] = useState('Fitness & Wellness');
   const [newStaffPin, setNewStaffPin] = useState(String(Math.floor(1000 + Math.random() * 8999)));
+  const [newStaffShiftStart, setNewStaffShiftStart] = useState('08:00');
 
   // Coach Bio Fields (shown when registering a Coach / Personal Trainer)
   const [coachTitle, setCoachTitle] = useState('Senior Personal Trainer & Performance Coach');
@@ -126,6 +128,7 @@ export const SettingsView: React.FC = () => {
       role: newStaffRole,
       departmentName: newStaffDept,
       pin: newStaffPin,
+      shiftStartTime: newStaffShiftStart || '08:00',
       assignedPages: ROLE_DEFAULT_PAGES[newStaffRole],
       ...(isCoach
         ? {
@@ -427,6 +430,17 @@ export const SettingsView: React.FC = () => {
                     value={newStaffPin}
                     onChange={e => setNewStaffPin(e.target.value.replace(/\D/g, ''))}
                     className="w-full rounded-xl border-2 border-emerald-300 dark:border-emerald-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono font-black text-[#086938] dark:text-[#82C326]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Shift Resumption Time (Late Check)
+                  </label>
+                  <input
+                    type="time"
+                    value={newStaffShiftStart}
+                    onChange={e => setNewStaffShiftStart(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono font-bold text-slate-900 dark:text-white"
                   />
                 </div>
               </div>

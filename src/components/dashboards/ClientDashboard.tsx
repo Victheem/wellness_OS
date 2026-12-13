@@ -26,8 +26,11 @@ import {
   HeartPulse,
   Activity,
   History,
-  FileText
+  FileText,
+  AlertTriangle,
+  Volume2
 } from 'lucide-react';
+import { playLowCycleAlertBeep } from '../../utils/audioAlerts';
 import confetti from 'canvas-confetti';
 
 export const ClientDashboard: React.FC = () => {
@@ -44,6 +47,7 @@ export const ClientDashboard: React.FC = () => {
     markNotificationAsRead,
     checkInMember,
     checkOutMember,
+    updateMemberProfile,
     logClientProgress,
     achievements
   } = useApp();
@@ -142,6 +146,35 @@ export const ClientDashboard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Low Billing Cycle Alert Strip (<= 5 Days Remaining) */}
+      {liveStats.daysRemaining <= 5 && (
+        <div className="rounded-2xl border-2 border-amber-400 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-amber-200/80 dark:bg-amber-900/70 p-2 text-amber-800 dark:text-amber-300 shrink-0">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-black text-amber-950 dark:text-amber-200">
+                {liveStats.daysRemaining === 0
+                  ? 'Billing Cycle Expired (0 Days Remaining)'
+                  : `Low Billing Cycle Alert — Only ${liveStats.daysRemaining} ${liveStats.daysRemaining === 1 ? 'Day' : 'Days'} Remaining`}
+              </p>
+              <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                Your <strong>{member.currentPlanName}</strong> cycle is almost up (renewal date: {member.nextRenewalDate}). Please renew at reception or with your coach to continue uninterrupted check-ins.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => playLowCycleAlertBeep()}
+            className="flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-black text-white shadow-xs shrink-0 cursor-pointer"
+          >
+            <Volume2 className="h-4 w-4" />
+            <span>Play Alert Beep</span>
+          </button>
+        </div>
+      )}
 
       {/* Navigation View Tabs */}
       <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 dark:border-slate-800">
@@ -402,7 +435,11 @@ export const ClientDashboard: React.FC = () => {
               memberId: member.id,
               memberNumber: member.memberNumber,
               fullName: member.fullName,
-              currentWeightKg: member.currentWeight
+              currentWeightKg: member.currentWeight,
+              afitProfileId: member.afitProfileId
+            }}
+            onSaveAfitProfileId={(nextAfitId: string) => {
+              updateMemberProfile(member.id, { afitProfileId: nextAfitId });
             }}
             onRecordConfirmed={(record: AFitBodyCompositionRecord) => {
               if (record.weightKg === undefined) return;
