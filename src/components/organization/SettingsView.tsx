@@ -15,22 +15,71 @@ import {
   X,
   Send,
   KeyRound,
-  Award
+  Award,
+  RotateCcw
 } from 'lucide-react';
+import { InfoTooltip } from '../common/InfoTooltip';
 
 const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: 'super_admin', label: 'Super Admin' },
+  { value: 'trainer', label: 'Coach / Personal Trainer' },
+  { value: 'dental_doctor', label: 'Dental Doctor' },
+  { value: 'nutritionist', label: 'Nutritionist & Dietitian' },
+  { value: 'spa_specialist', label: 'Spa & Recovery Specialist' },
+  { value: 'dept_lead', label: 'Department Head / Lead' },
+  { value: 'receptionist', label: 'Receptionist / Front Desk' },
+  { value: 'finance_reviewer', label: 'Finance Head / Reviewer' },
+  { value: 'procurement_reviewer', label: 'Procurement Head / Reviewer' },
+  { value: 'facilities_reviewer', label: 'Facilities Head / Reviewer' },
   { value: 'org_admin', label: 'Organization Admin' },
   { value: 'gym_admin', label: 'Gym / Department Admin' },
-  { value: 'receptionist', label: 'Receptionist' },
-  { value: 'trainer', label: 'Coach / Personal Trainer' },
-  { value: 'member', label: 'Member / Client Portal' },
-  { value: 'dept_lead', label: 'Department Lead' },
   { value: 'dept_staff', label: 'Department Staff' },
-  { value: 'finance_reviewer', label: 'Finance Reviewer' },
-  { value: 'procurement_reviewer', label: 'Procurement Reviewer' },
-  { value: 'facilities_reviewer', label: 'Facilities Reviewer' },
-  { value: 'ordinary_staff', label: 'Ordinary Staff (Attendance Only)' }
+  { value: 'ordinary_staff', label: 'Ordinary Staff (Attendance Only)' },
+  { value: 'member', label: 'Member / Client Portal' }
+];
+
+const STAFF_HEAD_PRESETS: {
+  label: string;
+  role: Role;
+  dept: string;
+  jobTitle: string;
+  isDeptHead: boolean;
+}[] = [
+  {
+    label: 'Head Coach',
+    role: 'trainer',
+    dept: 'Fitness & Wellness',
+    jobTitle: 'Head Coach & Performance Lead',
+    isDeptHead: true
+  },
+  {
+    label: 'Dental Doctor',
+    role: 'dental_doctor',
+    dept: 'Dental Clinic',
+    jobTitle: 'Lead Dental Doctor',
+    isDeptHead: true
+  },
+  {
+    label: 'Spa Head',
+    role: 'spa_specialist',
+    dept: 'Spa & Recovery',
+    jobTitle: 'Head of Spa & Recovery',
+    isDeptHead: true
+  },
+  {
+    label: 'Nutritionist',
+    role: 'nutritionist',
+    dept: 'Nutrition & Dietetics',
+    jobTitle: 'Head Clinical Nutritionist',
+    isDeptHead: true
+  },
+  {
+    label: 'Ordinary Staff',
+    role: 'ordinary_staff',
+    dept: 'Administration & HR',
+    jobTitle: 'Facility Support Staff',
+    isDeptHead: false
+  }
 ];
 
 export const SettingsView: React.FC = () => {
@@ -44,6 +93,7 @@ export const SettingsView: React.FC = () => {
     publishOfficialCircular,
     notifications,
     initializeClinicTemplates,
+    resetDemoData,
     auditLogs
   } = useApp();
 
@@ -65,12 +115,14 @@ export const SettingsView: React.FC = () => {
   const [lastCreatedStaff, setLastCreatedStaff] = useState<UserProfile | null>(null);
 
   // Add New Staff / Coach Form
-  const [showAddStaff, setShowAddStaff] = useState(users.length <= 1);
+  const [showAddStaff, setShowAddStaff] = useState(true);
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
   const [newStaffPhone, setNewStaffPhone] = useState('');
   const [newStaffRole, setNewStaffRole] = useState<Role>('trainer');
   const [newStaffDept, setNewStaffDept] = useState('Fitness & Wellness');
+  const [newStaffJobTitle, setNewStaffJobTitle] = useState('Head Coach & Performance Lead');
+  const [newStaffIsDeptHead, setNewStaffIsDeptHead] = useState(true);
   const [newStaffPin, setNewStaffPin] = useState(String(Math.floor(1000 + Math.random() * 8999)));
   const [newStaffShiftStart, setNewStaffShiftStart] = useState('08:00');
 
@@ -126,7 +178,9 @@ export const SettingsView: React.FC = () => {
       email: newStaffEmail.trim(),
       phone: newStaffPhone.trim() || undefined,
       role: newStaffRole,
+      jobTitle: newStaffJobTitle.trim() || undefined,
       departmentName: newStaffDept,
+      isDepartmentHead: newStaffIsDeptHead,
       pin: newStaffPin,
       shiftStartTime: newStaffShiftStart || '08:00',
       assignedPages: ROLE_DEFAULT_PAGES[newStaffRole],
@@ -154,12 +208,13 @@ export const SettingsView: React.FC = () => {
     setNewStaffName('');
     setNewStaffEmail('');
     setNewStaffPhone('');
+    setNewStaffJobTitle('');
     setCoachBio('');
     setCoachPhilosophy('');
     setNewStaffPin(String(Math.floor(1000 + Math.random() * 8999)));
     setShowAddStaff(false);
     setRbacFeedback(
-      `Registered ${created.name} as ${created.role.replace('_', ' ')} (${created.staffCode}, PIN: ${created.pin}). Customize their assigned pages below.`
+      `Registered ${created.name} as ${created.jobTitle || created.role.replace('_', ' ')} (${created.staffCode}, PIN: ${created.pin}). Customize their assigned pages below.`
     );
   };
 
@@ -179,7 +234,7 @@ export const SettingsView: React.FC = () => {
       const res = await initializeClinicTemplates();
       setTemplateNotice(
         res.seededDepartments > 0 || res.seededPlans > 0
-          ? `Initialized ${res.seededDepartments} departments and ${res.seededPlans} membership plans in Cloud Firestore.`
+          ? `Initialized ${res.seededDepartments} departments and ${res.seededPlans} membership plans.`
           : 'Default departments and membership plans are already configured.'
       );
       setTimeout(() => setTemplateNotice(null), 5000);
@@ -210,6 +265,19 @@ export const SettingsView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              resetDemoData();
+              setTemplateNotice('Demo presentation dataset restored to clean starting values.');
+              setTimeout(() => setTemplateNotice(null), 5000);
+            }}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#82C326] transition-all shadow-xs cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-[#086938] dark:text-[#82C326]" />
+            <span>Reset Pitch Demo Data</span>
+          </button>
+
           {(departments.length === 0 || plans.length === 0) &&
             (currentUser.role === 'super_admin' || currentUser.role === 'org_admin') && (
               <button
@@ -330,11 +398,15 @@ export const SettingsView: React.FC = () => {
                 <ShieldCheck className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                  Super Admin Role & Page Access Matrix
+                <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <span>Super Admin Role &amp; Page Access Matrix</span>
+                  <InfoTooltip
+                    title="Staff Head & RBAC Assignment"
+                    text="Create Department Heads (Coach, Dental Doctor, Spa Head, Nutritionist) or Ordinary Staff. Each account gets an automatic Staff ID, QR pass, and 4-digit PIN, and you can toggle individual pages below."
+                  />
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Register Coaches & Staff below, assign their roles, and check/uncheck which pages they control.
+                  Register Staff Heads, Coaches, Doctors &amp; Ordinary Staff below, assign roles, and customize page permissions.
                 </p>
               </div>
             </div>
@@ -344,7 +416,7 @@ export const SettingsView: React.FC = () => {
               className="flex items-center gap-1.5 rounded-xl bg-[#086938] hover:bg-[#064e29] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs cursor-pointer shrink-0"
             >
               <UserPlus className="h-4 w-4 text-[#82C326]" />
-              <span>{showAddStaff ? 'Hide Registration Form' : '+ Register Coach / Staff'}</span>
+              <span>{showAddStaff ? 'Hide Registration Form' : '+ Register Staff Head / Coach'}</span>
             </button>
           </div>
 
@@ -354,14 +426,40 @@ export const SettingsView: React.FC = () => {
               onSubmit={handleCreateStaff}
               className="rounded-3xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-md space-y-4"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div>
-                  <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                    Register New Coach or Staff Account (Auto-generates Staff QR & 4-Digit PIN)
+                  <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span>Register New Staff Head, Specialist, or Ordinary Staff</span>
+                    <InfoTooltip
+                      title="Auto-Generated Staff Credentials"
+                      text="Submitting generates a unique Staff Code (THS-XXX), scannable Front Gate QR pass, and 4-digit login/clock PIN. Checking 'Assign as Department Head' updates that department's official lead."
+                    />
                   </h4>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    When registering a Coach / Personal Trainer, include their bio details so clients see their official coach profile.
+                    Use a quick preset below or pick any clinical/operations role — PIN and QR code are provisioned automatically.
                   </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {STAFF_HEAD_PRESETS.map(preset => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setNewStaffRole(preset.role);
+                        setNewStaffDept(preset.dept);
+                        setNewStaffJobTitle(preset.jobTitle);
+                        setNewStaffIsDeptHead(preset.isDeptHead);
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 text-[10px] font-black transition-all cursor-pointer ${
+                        newStaffRole === preset.role && newStaffDept === preset.dept
+                          ? 'border-[#086938] bg-[#086938] text-white'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#82C326]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -373,7 +471,7 @@ export const SettingsView: React.FC = () => {
                     required
                     value={newStaffName}
                     onChange={e => setNewStaffName(e.target.value)}
-                    placeholder="e.g. Coach Daniel Ade"
+                    placeholder="e.g. Dr. Chisom Okonkwo"
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
                   />
                 </div>
@@ -384,7 +482,7 @@ export const SettingsView: React.FC = () => {
                     required
                     value={newStaffEmail}
                     onChange={e => setNewStaffEmail(e.target.value)}
-                    placeholder="daniel@takehealth.ng"
+                    placeholder="chisom@takehealth.ng"
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
                   />
                 </div>
@@ -412,10 +510,23 @@ export const SettingsView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Department</label>
-                  <input
-                    type="text"
+                  <select
                     value={newStaffDept}
                     onChange={e => setNewStaffDept(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
+                  >
+                    {departments.map(d => (
+                      <option key={d.id} value={d.name}>{d.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Official Designation / Title</label>
+                  <input
+                    type="text"
+                    value={newStaffJobTitle}
+                    onChange={e => setNewStaffJobTitle(e.target.value)}
+                    placeholder="e.g. Lead Dental Doctor"
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-semibold text-slate-900 dark:text-white"
                   />
                 </div>
@@ -443,6 +554,17 @@ export const SettingsView: React.FC = () => {
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono font-bold text-slate-900 dark:text-white"
                   />
                 </div>
+                <label className="flex items-center gap-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/20 px-3 py-2 cursor-pointer self-end h-[38px]">
+                  <input
+                    type="checkbox"
+                    checked={newStaffIsDeptHead}
+                    onChange={e => setNewStaffIsDeptHead(e.target.checked)}
+                    className="accent-[#086938]"
+                  />
+                  <span className="font-bold text-slate-800 dark:text-slate-200">
+                    Assign as Department Head
+                  </span>
+                </label>
               </div>
 
               {/* Dedicated Coach Bio Fields */}
@@ -583,7 +705,7 @@ export const SettingsView: React.FC = () => {
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {u.email} {u.pin ? `• PIN ${u.pin}` : ''}
+                        {u.jobTitle ? `${u.jobTitle} • ` : ''}{u.departmentName} {u.pin ? `• PIN ${u.pin}` : ''}
                       </p>
                     </div>
 

@@ -25,6 +25,7 @@ import {
   AlertTriangle,
   Bell
 } from 'lucide-react';
+import { InfoTooltip } from '../common/InfoTooltip';
 
 function getTimeGreeting(): string {
   const hour = new Date().getHours();
@@ -284,13 +285,19 @@ export const SuperAdminDashboard: React.FC = () => {
             <span>Assign Roles & Pages</span>
           </button>
 
-          <button
-            onClick={handleRunTodayAudit}
-            className="flex items-center gap-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 transition-all shadow-xs cursor-pointer"
-          >
-            <Bell className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-            <span>Run Daily Absence Audit</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={handleRunTodayAudit}
+              className="flex items-center gap-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 transition-all shadow-xs cursor-pointer"
+            >
+              <Bell className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              <span>Run Daily Absence Audit</span>
+            </button>
+            <InfoTooltip
+              title="Daily Absence & Late Audit"
+              text="Scans today's QR & PIN logs against active clients and scheduled staff shifts. Any absent client or late/absent staff triggers an immediate report to the Super Admin feed."
+            />
+          </div>
 
           <button
             onClick={() => setIsCheckInOutModalOpen(true)}
@@ -382,8 +389,12 @@ export const SuperAdminDashboard: React.FC = () => {
             className="text-left rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 hover:border-amber-500 transition-all cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase text-amber-800 dark:text-amber-300">
-                Low Billing Cycle (≤ 5 Days)
+              <span className="text-[10px] font-black uppercase text-amber-800 dark:text-amber-300 flex items-center gap-1">
+                <span>Low Billing Cycle (≤ 5 Days)</span>
+                <InfoTooltip
+                  title="5-Day Low Cycle Beep"
+                  text="When a client's active days reach 5 days or fewer, clocking in plays a distinct warning beep and notifies both the client and Super Admin."
+                />
               </span>
               <Bell className="h-4 w-4 text-amber-600" />
             </div>
@@ -1040,7 +1051,7 @@ export const SuperAdminDashboard: React.FC = () => {
           </div>
 
           <div className="rounded-xl border border-emerald-100 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/30 p-2.5 text-center text-xs font-semibold text-[#15803D] dark:text-[#82C326]">
-            Synchronized in real time with Cloud Firestore
+            Live TakeHealth FitDesk Operational Stream
           </div>
         </div>
       </div>

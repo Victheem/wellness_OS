@@ -1,5 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
-import type { User as FirebaseUser } from 'firebase/auth';
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import {
   Role,
   UserProfile,
@@ -24,52 +23,15 @@ import {
   StaffClockRecord
 } from '../types';
 import { ROLE_DEFAULT_PAGES } from '../data/seedData';
+import {
+  buildDemoPitchBundle,
+  DemoPitchBundle,
+  seedDemoAFitStorageIfEmpty
+} from '../data/demoPitchData';
 import { verifyAndDecryptToken } from '../utils/qrSecurity';
 import { getLocalDateStr, formatDurationCompact } from '../utils/attendanceUtils';
 import { playLowCycleAlertBeep, playClockSuccessChime } from '../utils/audioAlerts';
-import {
-  signInWithGoogleForCloudSync,
-  signOutCloudSync,
-  subscribeCloudAuth,
-  testFirestoreConnection
-} from '../modules/AFitHealthIntegration/cloud/firebaseClient';
-import {
-  bootstrapClinicTemplatesIfEmpty,
-  fsCreateAchievement,
-  fsCreateAttendance,
-  fsCreateAuditEvent,
-  fsCreateCycle,
-  fsCreateDeliverable,
-  fsCreateExpense,
-  fsCreateInventoryItem,
-  fsCreateInventoryMovement,
-  fsCreateMember,
-  fsCreateMetric,
-  fsCreateNotification,
-  fsCreatePlan,
-  fsCreateReport,
-  fsCreateRequest,
-  fsCreateStaffClock,
-  fsCreateWorkspaceUser,
-  fsCreateWorkout,
-  fsMarkNotificationRead,
-  fsUpdateAttendance,
-  fsUpdateCycle,
-  fsUpdateDeliverable,
-  fsUpdateDepartment,
-  fsUpdateExpense,
-  fsUpdateInventoryItem,
-  fsUpdateMember,
-  fsUpdateReport,
-  fsUpdateRequest,
-  fsUpdateStaffClock,
-  fsUpdateWorkspaceUser,
-  fsUpdateWorkout,
-  isAdminRole,
-  normalizeEmail,
-  resolveOrBootstrapSignedInUser,
-  subscribeWorkspaceData
-} from '../services/firestoreWorkspace';
+import { AFIT_STORAGE_KEY } from '../modules/AFitHealthIntegration/config';
 import confetti from 'canvas-confetti';
 
 interface ClockPunchResult {
@@ -94,6 +56,8 @@ export interface CreateStaffInput {
   name: string;
   email: string;
   role: Role;
+  jobTitle?: string;
+  isDepartmentHead?: boolean;
   departmentName?: string;
   phone?: string;
   pin?: string;
@@ -132,7 +96,6 @@ const GUEST_USER: UserProfile = {
 
 interface AppContextType {
   currentUser: UserProfile;
-  firebaseUser: FirebaseUser | null;
   authLoading: boolean;
   authError: string | null;
   users: UserProfile[];
@@ -169,10 +132,12 @@ interface AppContextType {
   isMobileNavOpen: boolean;
   setIsMobileNavOpen: (open: boolean) => void;
 
-  // Auth & Actions
+  // Auth & Actions (PIN-Based Demo Presentation Mode)
   isAuthenticated: boolean;
-  signInWithGoogle: () => Promise<boolean>;
-  logout: () => Promise<void>;
+  loginWithPin: (pinOrIdentifier: string) => { success: boolean; message: string; user?: UserProfile };
+  quickLoginAs: (userOrMemberId: string) => void;
+  resetDemoData: () => void;
+  logout: () => void;
   hasPageAccess: (pageId: string) => boolean;
   initializeClinicTemplates: () => Promise<{ seededDepartments: number; seededPlans: number }>;
   updateUserRoleAndPages: (userId: string, role: Role, assignedPages: string[]) => void;
@@ -213,6 +178,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const THEME_STORAGE_KEY = 'takehealth_theme_mode';
+const DEMO_STORAGE_KEY = 'takehealth_fitdesk_clean_v2';
 
 function getDefaultLandingView(role: Role, allowedPages?: string[]): string {
   const preferredOrder: Record<Role, string> = {
@@ -221,6 +187,9 @@ function getDefaultLandingView(role: Role, allowedPages?: string[]): string {
     gym_admin: 'dashboard',
     receptionist: 'reception',
     trainer: 'trainers',
+    dental_doctor: 'departments',
+    nutritionist: 'departments',
+    spa_specialist: 'departments',
     member: 'client-portal',
     dept_lead: 'departments',
     dept_staff: 'deliverables',
@@ -233,6 +202,61 @@ function getDefaultLandingView(role: Role, allowedPages?: string[]): string {
   if (!allowedPages || allowedPages.length === 0) return ideal;
   if (allowedPages.includes(ideal)) return ideal;
   return allowedPages[0] || ideal;
+}
+
+function loadDemoBundle(): DemoPitchBundle {
+  seedDemoAFitStorageIfEmpty();
+  try {
+    // Migrate away from old dummy-populated v1 pitch cache if v2 does not yet exist
+    if (!localStorage.getItem(DEMO_STORAGE_KEY) && localStorage.getItem('takehealth_demo_pitch_v1')) {
+      localStorage.removeItem('takehealth_demo_pitch_v1');
+      localStorage.removeItem(AFIT_STORAGE_KEY);
+    }
+    const raw = localStorage.getItem(DEMO_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<DemoPitchBundle>;
+      if (Array.isArray(parsed.users) && parsed.users.length > 0 && Array.isArray(parsed.members)) {
+        const fallback = buildDemoPitchBundle();
+        const normalizedUsers = parsed.users.map(u =>
+          u.id === 'user-super-admin' && u.name === 'Dr. Adebayo Adeyemi'
+            ? {
+                ...u,
+                name: 'Manager',
+                jobTitle: 'Super Admin & General Manager',
+                staffQrValue: 'TH-FITDESK:STAFF:THS-001:MANAGER'
+              }
+            : u
+        );
+        const normalizedDepartments = (parsed.departments || fallback.departments).map(d =>
+          d.leadName === 'Dr. Adebayo Adeyemi' ? { ...d, leadName: 'Manager' } : d
+        );
+        return {
+          users: normalizedUsers,
+          coachProfiles: parsed.coachProfiles || fallback.coachProfiles,
+          departments: normalizedDepartments,
+          plans: parsed.plans || fallback.plans,
+          members: parsed.members,
+          cycles: parsed.cycles || fallback.cycles,
+          attendance: parsed.attendance || fallback.attendance,
+          staffClockHistory: parsed.staffClockHistory || fallback.staffClockHistory,
+          workouts: parsed.workouts || fallback.workouts,
+          metrics: parsed.metrics || fallback.metrics,
+          achievements: parsed.achievements || fallback.achievements,
+          requests: parsed.requests || fallback.requests,
+          expenses: parsed.expenses || fallback.expenses,
+          deliverables: parsed.deliverables || fallback.deliverables,
+          inventory: parsed.inventory || fallback.inventory,
+          movements: parsed.movements || fallback.movements,
+          reports: parsed.reports || fallback.reports,
+          notifications: parsed.notifications || fallback.notifications,
+          auditLogs: parsed.auditLogs || fallback.auditLogs
+        };
+      }
+    }
+  } catch {
+    // fallback to clean baseline
+  }
+  return buildDemoPitchBundle();
 }
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -263,32 +287,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const toggleDarkMode = () => setIsDarkMode(prev => !prev);
 
-  // Firebase Auth & Real-Time Firestore Data State
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [initialBundle] = useState<DemoPitchBundle>(() => loadDemoBundle());
+
+  // PIN Auth & Presentation Demo State
   const [authError, setAuthError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserProfile>(GUEST_USER);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
 
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [coachProfiles, setCoachProfiles] = useState<CoachProfile[]>([]);
-  const [members, setMembers] = useState<Member[]>([]);
-  const [plans, setPlans] = useState<MembershipPlan[]>([]);
-  const [cycles, setCycles] = useState<MembershipCycle[]>([]);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
-  const [staffClockHistory, setStaffClockHistory] = useState<StaffClockRecord[]>([]);
-  const [workouts, setWorkouts] = useState<WorkoutSession[]>([]);
-  const [metrics, setMetrics] = useState<FitnessMetric[]>([]);
-  const [achievements, setAchievements] = useState<Achievement[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [requests, setRequests] = useState<OperationalRequest[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [deliverables, setDeliverables] = useState<Deliverable[]>([]);
-  const [inventory, setInventory] = useState<InventoryItem[]>([]);
-  const [movements, setMovements] = useState<InventoryMovement[]>([]);
-  const [reports, setReports] = useState<DepartmentReport[]>([]);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditEvent[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>(initialBundle.users);
+  const [coachProfiles, setCoachProfiles] = useState<CoachProfile[]>(initialBundle.coachProfiles);
+  const [members, setMembers] = useState<Member[]>(initialBundle.members);
+  const [plans, setPlans] = useState<MembershipPlan[]>(initialBundle.plans);
+  const [cycles, setCycles] = useState<MembershipCycle[]>(initialBundle.cycles);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>(initialBundle.attendance);
+  const [staffClockHistory, setStaffClockHistory] = useState<StaffClockRecord[]>(initialBundle.staffClockHistory);
+  const [workouts, setWorkouts] = useState<WorkoutSession[]>(initialBundle.workouts);
+  const [metrics, setMetrics] = useState<FitnessMetric[]>(initialBundle.metrics);
+  const [achievements, setAchievements] = useState<Achievement[]>(initialBundle.achievements);
+  const [departments, setDepartments] = useState<Department[]>(initialBundle.departments);
+  const [requests, setRequests] = useState<OperationalRequest[]>(initialBundle.requests);
+  const [expenses, setExpenses] = useState<Expense[]>(initialBundle.expenses);
+  const [deliverables, setDeliverables] = useState<Deliverable[]>(initialBundle.deliverables);
+  const [inventory, setInventory] = useState<InventoryItem[]>(initialBundle.inventory);
+  const [movements, setMovements] = useState<InventoryMovement[]>(initialBundle.movements);
+  const [reports, setReports] = useState<DepartmentReport[]>(initialBundle.reports);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(initialBundle.notifications);
+  const [auditLogs, setAuditLogs] = useState<AuditEvent[]>(initialBundle.auditLogs);
 
   // Navigation & Modal State
   const [activeView, setActiveView] = useState<string>('onboarding');
@@ -298,163 +322,192 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [isStaffQrModalOpen, setIsStaffQrModalOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
 
-  const activeViewRef = useRef(activeView);
-  activeViewRef.current = activeView;
-
-  // Test Firestore connectivity once on startup
+  // Persist demo workspace edits locally across browser refreshes during presentation
   useEffect(() => {
-    void testFirestoreConnection();
-  }, []);
-
-  // Real-time Firebase Auth & Firestore Workspace Subscription Lifecycle
-  useEffect(() => {
-    let unsubWorkspace: (() => void) | null = null;
-    let cancelled = false;
-
-    const unsubAuth = subscribeCloudAuth(async fbUser => {
-      if (unsubWorkspace) {
-        unsubWorkspace();
-        unsubWorkspace = null;
-      }
-
-      setFirebaseUser(fbUser);
-      setAuthError(null);
-
-      if (!fbUser) {
-        setCurrentUser(GUEST_USER);
-        setIsAuthenticated(false);
-        setUsers([]);
-        setCoachProfiles([]);
-        setMembers([]);
-        setPlans([]);
-        setCycles([]);
-        setAttendance([]);
-        setStaffClockHistory([]);
-        setWorkouts([]);
-        setMetrics([]);
-        setAchievements([]);
-        setDepartments([]);
-        setRequests([]);
-        setExpenses([]);
-        setDeliverables([]);
-        setInventory([]);
-        setMovements([]);
-        setReports([]);
-        setNotifications([]);
-        setAuditLogs([]);
-        setSelectedMemberId(null);
-        setAuthLoading(false);
-        return;
-      }
-
-      setAuthLoading(true);
-      try {
-        const profile = await resolveOrBootstrapSignedInUser(fbUser);
-        if (cancelled) return;
-
-        // First-time root admin setup: populate clean department & plan structure once if Firestore is empty
-        if (isAdminRole(profile.role)) {
-          await bootstrapClinicTemplatesIfEmpty(profile.email).catch(() => {});
-        }
-        if (cancelled) return;
-
-        setCurrentUser(profile);
-        setIsAuthenticated(true);
-
-        // Route into workspace automatically if user was on login screen
-        if (activeViewRef.current === 'login') {
-          setActiveView(getDefaultLandingView(profile.role, profile.assignedPages));
-        }
-
-        unsubWorkspace = subscribeWorkspaceData(profile, {
-          onUsers: items => {
-            setUsers(items);
-            const refreshed = items.find(
-              u => u.id === profile.id || (u.uid && u.uid === fbUser.uid) || normalizeEmail(u.email) === normalizeEmail(profile.email)
-            );
-            if (refreshed) {
-              setCurrentUser(refreshed);
-            }
-          },
-          onCoachProfiles: setCoachProfiles,
-          onMembers: setMembers,
-          onPlans: setPlans,
-          onDepartments: setDepartments,
-          onCycles: setCycles,
-          onAttendance: setAttendance,
-          onStaffClock: setStaffClockHistory,
-          onWorkouts: setWorkouts,
-          onMetrics: setMetrics,
-          onAchievements: setAchievements,
-          onRequests: setRequests,
-          onExpenses: setExpenses,
-          onDeliverables: setDeliverables,
-          onInventory: setInventory,
-          onMovements: setMovements,
-          onReports: setReports,
-          onNotifications: setNotifications,
-          onAuditLogs: setAuditLogs,
-          onError: err => {
-            console.error('Workspace sync error:', err.message);
-          }
-        });
-      } catch (err) {
-        if (!cancelled) {
-          setAuthError(err instanceof Error ? err.message : 'Unable to initialize your TakeHealth workspace.');
-          setIsAuthenticated(false);
-        }
-      } finally {
-        if (!cancelled) {
-          setAuthLoading(false);
-        }
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unsubAuth();
-      if (unsubWorkspace) unsubWorkspace();
-    };
-  }, []);
-
-  // Automatically link member portal user to their real Member record as Firestore syncs
-  useEffect(() => {
-    if (!isAuthenticated || currentUser.role !== 'member') return;
-    const linked = members.find(
-      m =>
-        (currentUser.memberId && m.memberNumber === currentUser.memberId) ||
-        normalizeEmail(m.email) === normalizeEmail(currentUser.email)
-    );
-    if (linked && selectedMemberId !== linked.id) {
-      setSelectedMemberId(linked.id);
-    }
-  }, [isAuthenticated, currentUser, members, selectedMemberId]);
-
-  const signInWithGoogle = async (): Promise<boolean> => {
-    setAuthError(null);
     try {
-      await signInWithGoogleForCloudSync();
-      return true;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.';
+      const payload: DemoPitchBundle = {
+        users,
+        coachProfiles,
+        departments,
+        plans,
+        members,
+        cycles,
+        attendance,
+        staffClockHistory,
+        workouts,
+        metrics,
+        achievements,
+        requests,
+        expenses,
+        deliverables,
+        inventory,
+        movements,
+        reports,
+        notifications,
+        auditLogs
+      };
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore quota errors
+    }
+  }, [
+    users,
+    coachProfiles,
+    departments,
+    plans,
+    members,
+    cycles,
+    attendance,
+    staffClockHistory,
+    workouts,
+    metrics,
+    achievements,
+    requests,
+    expenses,
+    deliverables,
+    inventory,
+    movements,
+    reports,
+    notifications,
+    auditLogs
+  ]);
+
+  const activateSessionForUser = (profile: UserProfile, linkedMemberId?: string) => {
+    setAuthError(null);
+    setCurrentUser(profile);
+    setIsAuthenticated(true);
+    if (profile.role === 'member') {
+      const resolvedMember =
+        members.find(
+          m =>
+            (linkedMemberId && m.id === linkedMemberId) ||
+            (profile.memberId && m.memberNumber === profile.memberId) ||
+            m.email.toLowerCase() === profile.email.toLowerCase()
+        ) || null;
+      setSelectedMemberId(resolvedMember?.id || null);
+    } else {
+      setSelectedMemberId(null);
+    }
+    setActiveView(getDefaultLandingView(profile.role, profile.assignedPages));
+  };
+
+  const loginWithPin = (
+    pinOrIdentifier: string
+  ): { success: boolean; message: string; user?: UserProfile } => {
+    const query = pinOrIdentifier.trim();
+    if (!query) {
+      const msg = 'Please enter your 4-digit PIN, Staff Code, or Member ID.';
       setAuthError(msg);
-      return false;
+      return { success: false, message: msg };
+    }
+
+    const lower = query.toLowerCase();
+
+    // 1. Check staff / user directory
+    const matchedUser = users.find(
+      u =>
+        (u.pin && u.pin === query) ||
+        (u.staffCode && u.staffCode.toLowerCase() === lower) ||
+        (u.memberId && u.memberId.toLowerCase() === lower) ||
+        u.email.toLowerCase() === lower
+    );
+
+    if (matchedUser) {
+      activateSessionForUser(matchedUser);
+      return { success: true, message: `Signed in as ${matchedUser.name}`, user: matchedUser };
+    }
+
+    // 2. Check enrolled members directly by PIN, Member ID, or Email
+    const matchedMember = members.find(
+      m =>
+        (m.pin && m.pin === query) ||
+        m.memberNumber.toLowerCase() === lower ||
+        m.email.toLowerCase() === lower
+    );
+
+    if (matchedMember) {
+      const clientProfile: UserProfile = {
+        id: `user-client-${matchedMember.id}`,
+        name: matchedMember.fullName,
+        email: matchedMember.email,
+        role: 'member',
+        phone: matchedMember.phone,
+        memberId: matchedMember.memberNumber,
+        pin: matchedMember.pin,
+        assignedPages: ROLE_DEFAULT_PAGES.member
+      };
+      activateSessionForUser(clientProfile, matchedMember.id);
+      return { success: true, message: `Signed in as ${matchedMember.fullName}`, user: clientProfile };
+    }
+
+    const errMsg = `No account found matching "${query}". Try a demo PIN (e.g. 0001 for Super Admin, 2222 for Coach, 1234 for Client).`;
+    setAuthError(errMsg);
+    return { success: false, message: errMsg };
+  };
+
+  const quickLoginAs = (userOrMemberId: string) => {
+    const matchedUser = users.find(u => u.id === userOrMemberId);
+    if (matchedUser) {
+      activateSessionForUser(matchedUser);
+      return;
+    }
+    const matchedMember = members.find(m => m.id === userOrMemberId || m.memberNumber === userOrMemberId);
+    if (matchedMember) {
+      const clientProfile: UserProfile = {
+        id: `user-client-${matchedMember.id}`,
+        name: matchedMember.fullName,
+        email: matchedMember.email,
+        role: 'member',
+        phone: matchedMember.phone,
+        memberId: matchedMember.memberNumber,
+        pin: matchedMember.pin,
+        assignedPages: ROLE_DEFAULT_PAGES.member
+      };
+      activateSessionForUser(clientProfile, matchedMember.id);
     }
   };
 
-  const logout = async () => {
+  const resetDemoData = () => {
     try {
-      await signOutCloudSync();
-    } catch (err) {
-      console.error('Sign out error:', err);
+      localStorage.removeItem(DEMO_STORAGE_KEY);
+      localStorage.removeItem('takehealth_demo_pitch_v1');
+      localStorage.removeItem(AFIT_STORAGE_KEY);
+    } catch {
+      // ignore
     }
+    seedDemoAFitStorageIfEmpty();
+    const fresh = buildDemoPitchBundle();
+    setUsers(fresh.users);
+    setCoachProfiles(fresh.coachProfiles);
+    setDepartments(fresh.departments);
+    setPlans(fresh.plans);
+    setMembers(fresh.members);
+    setCycles(fresh.cycles);
+    setAttendance(fresh.attendance);
+    setStaffClockHistory(fresh.staffClockHistory);
+    setWorkouts(fresh.workouts);
+    setMetrics(fresh.metrics);
+    setAchievements(fresh.achievements);
+    setRequests(fresh.requests);
+    setExpenses(fresh.expenses);
+    setDeliverables(fresh.deliverables);
+    setInventory(fresh.inventory);
+    setMovements(fresh.movements);
+    setReports(fresh.reports);
+    setNotifications(fresh.notifications);
+    setAuditLogs(fresh.auditLogs);
+    setAuthError(null);
+  };
+
+  const logout = () => {
     setIsAuthenticated(false);
+    setCurrentUser(GUEST_USER);
+    setSelectedMemberId(null);
+    setAuthError(null);
     setActiveView('login');
   };
 
-  const initializeClinicTemplates = async () => {
-    return bootstrapClinicTemplatesIfEmpty(currentUser.email);
-  };
+  const initializeClinicTemplates = async () => ({ seededDepartments: 0, seededPlans: 0 });
 
   // Super Admin dynamic page access check
   const hasPageAccess = (pageId: string): boolean => {
@@ -476,8 +529,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const timeStr = `${getLocalDateStr(now)} ${now.toLocaleTimeString()}`;
     const newEvent: AuditEvent = {
       id: `aud-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-      actor: currentUser.name,
-      role: currentUser.role,
+      actor: currentUser.name === 'Guest' ? 'Front Gate Kiosk' : currentUser.name,
+      role: currentUser.name === 'Guest' ? 'kiosk' : currentUser.role,
       timestamp: timeStr,
       department: currentUser.departmentName || 'Operations',
       recordType,
@@ -488,27 +541,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       comment
     };
     setAuditLogs(prevLogs => [newEvent, ...prevLogs]);
-    void fsCreateAuditEvent(newEvent).catch(() => {});
   };
 
   const addNotification = (
     title: string,
     message: string,
     type: NotificationItem['type'] = 'info',
-    targetEmail?: string
+    _targetEmail?: string
   ) => {
-    const newNotif: NotificationItem & { targetEmail?: string } = {
+    const newNotif: NotificationItem = {
       id: `notif-${Date.now()}-${Math.floor(Math.random() * 999)}`,
       title,
       message,
       type,
       category: 'general',
-      targetEmail,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       read: false
     };
     setNotifications(prev => [newNotif, ...prev]);
-    void fsCreateNotification(newNotif).catch(() => {});
   };
 
   const updateUserRoleAndPages = (userId: string, role: Role, assignedPages: string[]) => {
@@ -525,7 +575,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return u;
       })
     );
-    void fsUpdateWorkspaceUser(userId, { role, assignedPages }, target?.email).catch(() => {});
     addAuditEvent(
       'UserAccess',
       userId,
@@ -535,8 +584,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addNotification(
       'Permissions Updated',
       `${target?.name || 'User'} access updated (${assignedPages.length} active pages).`,
-      'info',
-      target?.email
+      'info'
     );
   };
 
@@ -547,8 +595,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const newUser: UserProfile = {
       id: `user-${Date.now()}`,
       name: data.name.trim(),
-      email: normalizeEmail(data.email),
+      email: data.email.trim().toLowerCase(),
       role: data.role,
+      jobTitle: data.jobTitle?.trim() || undefined,
       phone: data.phone?.trim() || undefined,
       departmentName: data.departmentName || 'Fitness & Wellness',
       staffCode: code,
@@ -569,33 +618,63 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     setUsers(prev => [newUser, ...prev]);
-    void fsCreateWorkspaceUser(newUser, true).catch(() => {});
 
-    // Update department staff count if matching department exists
+    if (newUser.role === 'trainer') {
+      const coachCard: CoachProfile = {
+        id: newUser.id,
+        name: newUser.name,
+        email: newUser.email,
+        departmentName: newUser.departmentName,
+        coachTitle: newUser.coachTitle || newUser.jobTitle,
+        experienceYears: newUser.experienceYears,
+        bio: newUser.bio,
+        philosophy: newUser.philosophy,
+        certifications: newUser.certifications,
+        specialties: newUser.specialties,
+        studioLocation: newUser.studioLocation,
+        availableHours: newUser.availableHours,
+        languages: newUser.languages,
+        isActive: true
+      };
+      setCoachProfiles(prev => [coachCard, ...prev]);
+    }
+
     if (newUser.departmentName) {
       const matchedDept = departments.find(d => d.name.toLowerCase() === newUser.departmentName!.toLowerCase());
       if (matchedDept) {
-        const nextCount = matchedDept.staffCount + 1;
-        setDepartments(prev => prev.map(d => (d.id === matchedDept.id ? { ...d, staffCount: nextCount } : d)));
-        void fsUpdateDepartment(matchedDept.id, { staffCount: nextCount }).catch(() => {});
+        const shouldSetHead =
+          data.isDepartmentHead ||
+          matchedDept.leadName === 'Unassigned' ||
+          ['dept_lead', 'dental_doctor', 'nutritionist', 'spa_specialist'].includes(newUser.role);
+        setDepartments(prev =>
+          prev.map(d =>
+            d.id === matchedDept.id
+              ? {
+                  ...d,
+                  staffCount: d.staffCount + 1,
+                  ...(shouldSetHead ? { leadName: newUser.name, leadEmail: newUser.email } : {})
+                }
+              : d
+          )
+        );
       }
     }
 
     addAuditEvent(
       'UserAccess',
       newUser.id,
-      'Register Staff / Coach',
-      `Registered ${newUser.name} (${newUser.role}) with Staff Code ${code} & PIN ${pin}.`
+      'Register Staff / Department Head',
+      `Registered ${newUser.name} (${newUser.jobTitle || newUser.role}) with Staff Code ${code} & PIN ${pin}.`
     );
     addNotification(
       data.role === 'trainer' ? 'Coach Registered & Assigned' : 'Staff Account Created',
-      `${newUser.name} registered as ${newUser.role.replace('_', ' ')} (${code}, PIN: ${pin}).`,
+      `${newUser.name} registered as ${newUser.jobTitle || newUser.role.replace('_', ' ')} (${code}, PIN: ${pin}).`,
       'success'
     );
     return newUser;
   };
 
-  // CHECK IN MEMBER — LIVE FIRESTORE SYNC
+  // CHECK IN MEMBER
   const checkInMember = (memberId: string) => {
     const member = members.find(m => m.id === memberId || m.memberNumber === memberId);
     if (!member) {
@@ -661,7 +740,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       workoutType: member.fitnessGoal || 'Floor Workout'
     };
     setAttendance(prev => [newAttendance, ...prev]);
-    void fsCreateAttendance(newAttendance, member.email).catch(() => {});
 
     const memberPatch: Partial<Member> = {
       isCurrentlyCheckedIn: true,
@@ -675,11 +753,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
     const updatedMember: Member = { ...member, ...memberPatch, totalCycleDays };
     setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
-    void fsUpdateMember(member.id, memberPatch).catch(() => {});
 
     if (activeCycle) {
       setCycles(prev => prev.map(c => (c.id === activeCycle.id ? { ...c, attendanceDays: newDaysPresent } : c)));
-      void fsUpdateCycle(activeCycle.id, { attendanceDays: newDaysPresent }).catch(() => {});
     }
 
     const existingMemberAchievements = achievements.filter(a => a.memberId === member.id);
@@ -689,7 +765,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         id: `ach-${nowMs}-1`,
         memberId: member.id,
         title: 'First Check-In',
-        description: `Completed first live gym clock-in on ${dateStr}.`,
+        description: `Completed first gym clock-in on ${dateStr}.`,
         icon: '🎉',
         earnedDate: dateStr,
         category: 'visits'
@@ -708,7 +784,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
     if (newUnlocks.length > 0) {
       setAchievements(prev => [...newUnlocks, ...prev]);
-      newUnlocks.forEach(a => void fsCreateAchievement(a, member.email).catch(() => {}));
     }
 
     addAuditEvent(
@@ -722,8 +797,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addNotification(
       'Client Clocked In',
       `${member.fullName} clocked in at ${timeStr} • Day ${newDaysPresent}/${totalCycleDays} (${newDaysRemaining} days left).`,
-      'success',
-      member.email
+      'success'
     );
 
     if (newDaysRemaining <= 5) {
@@ -731,8 +805,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       addNotification(
         `Low Billing Cycle Alert — ${member.fullName}`,
         `${member.fullName} (${member.memberNumber}) has only ${newDaysRemaining} ${newDaysRemaining === 1 ? 'day' : 'days'} remaining on ${member.currentPlanName}. Renewal is due soon.`,
-        'alert',
-        member.email
+        'alert'
       );
     } else {
       playClockSuccessChime();
@@ -757,7 +830,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   };
 
-  // CHECK OUT MEMBER — LIVE FIRESTORE SYNC
+  // CHECK OUT MEMBER
   const checkOutMember = (memberId: string) => {
     const member = members.find(m => m.id === memberId || m.memberNumber === memberId);
     if (!member) {
@@ -796,18 +869,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         caloriesBurned
       };
       setAttendance(prev => prev.map(a => (a.id === openRecord.id ? { ...a, ...attPatch } : a)));
-      void fsUpdateAttendance(openRecord.id, attPatch).catch(() => {});
     }
 
     const totalHoursLogged = Number(((member.totalHoursLogged || 0) + hoursLogged).toFixed(4));
     const memberPatch: Partial<Member> = {
       isCurrentlyCheckedIn: false,
       lastCheckOutTime: timeStr,
-      activeSessionId: '',
+      activeSessionId: undefined,
       totalHoursLogged
     };
-    setMembers(prev => prev.map(m => (m.id === member.id ? { ...m, ...memberPatch, activeSessionId: undefined } : m)));
-    void fsUpdateMember(member.id, memberPatch).catch(() => {});
+    setMembers(prev => prev.map(m => (m.id === member.id ? { ...m, ...memberPatch } : m)));
 
     const compactDuration = formatDurationCompact(elapsedSeconds);
     addAuditEvent(
@@ -821,8 +892,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addNotification(
       'Client Clocked Out',
       `${member.fullName} finished training at ${timeStr} (${compactDuration} logged).`,
-      'info',
-      member.email
+      'info'
     );
     playClockSuccessChime();
 
@@ -833,7 +903,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   };
 
-  // STAFF CLOCK IN / CLOCK OUT — LIVE FIRESTORE SYNC
+  // STAFF CLOCK IN / CLOCK OUT
   const toggleStaffClock = (userId: string, method: 'QR' | 'PIN' = 'QR'): ClockPunchResult => {
     const staff = users.find(u => u.id === userId || u.staffCode === userId);
     if (!staff) {
@@ -859,7 +929,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (currentUser.id === staff.id) {
         setCurrentUser(prev => ({ ...prev, isCurrentlyClockedIn: false, lastClockOutTime: timeStr }));
       }
-      void fsUpdateWorkspaceUser(staff.id, { isCurrentlyClockedIn: false, lastClockOutTime: timeStr }).catch(() => {});
 
       if (openClock) {
         const clkPatch: Partial<StaffClockRecord> = {
@@ -870,7 +939,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           hoursLogged
         };
         setStaffClockHistory(prev => prev.map(rec => (rec.id === openClock.id ? { ...rec, ...clkPatch } : rec)));
-        void fsUpdateStaffClock(openClock.id, clkPatch).catch(() => {});
       }
 
       const compactDuration = formatDurationCompact(elapsedSeconds);
@@ -886,7 +954,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         message: `${staff.name} (${staff.staffCode}) clocked OUT at ${timeStr}. Shift logged: ${compactDuration}.`
       };
     } else {
-      // Compute late-coming against configured shift start time (default 08:00)
       const expectedShiftStart = staff.shiftStartTime || '08:00';
       const [expH, expM] = expectedShiftStart.split(':').map(n => parseInt(n, 10));
       const expectedTotalMinutes =
@@ -915,9 +982,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (currentUser.id === staff.id) {
         setCurrentUser(prev => ({ ...prev, isCurrentlyClockedIn: true, lastClockInTime: timeStr }));
       }
-      void fsUpdateWorkspaceUser(staff.id, { isCurrentlyClockedIn: true, lastClockInTime: timeStr }).catch(() => {});
       setStaffClockHistory(prev => [newClock, ...prev]);
-      void fsCreateStaffClock(newClock).catch(() => {});
 
       addAuditEvent(
         'StaffClock',
@@ -929,8 +994,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         addNotification(
           `Staff Late Arrival — ${staff.name}`,
           `${staff.name} (${staff.staffCode || 'Staff'}) clocked in at ${timeStr} (+${lateMinutes} mins late; shift start ${expectedShiftStart}).`,
-          'warning',
-          staff.email
+          'warning'
         );
       } else {
         addNotification('Staff Clocked In', `${staff.name} started shift on time at ${timeStr}.`, 'success');
@@ -955,18 +1019,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
-  // UNIFIED CLOCK IN / OUT BY PIN, ID OR QR TOKEN
+  // UNIFIED CLOCK IN / OUT BY PIN, ID OR QR TOKEN (WORKS DIRECTLY AT FRONT GATE IN DEMO MODE)
   const clockInOutByPinOrQr = (codeOrPin: string): ClockPunchResult => {
     const queryStr = codeOrPin.trim();
     if (!queryStr) {
       return { success: false, message: 'Please enter your Member ID, Staff Code, 4-digit PIN, or scan QR code.' };
-    }
-
-    if (!isAuthenticated) {
-      return {
-        success: false,
-        message: 'Sign in with Google first to connect this terminal to the live TakeHealth cloud database.'
-      };
     }
 
     let token = queryStr;
@@ -1029,7 +1086,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     return {
       success: false,
-      message: `No registered Client or Staff record found for "${queryStr}". Verify the Member ID, Staff Code, or 4-digit PIN issued at registration.`
+      message: `No registered Client or Staff record found for "${queryStr}". Try demo PINs like 1234, 2345 (low cycle), 0001, or 5555.`
     };
   };
 
@@ -1133,7 +1190,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const newMemberId = `mem-${Date.now()}`;
     const assignedTrainerId = data.trainerId || (currentUser.role === 'trainer' ? currentUser.id : undefined);
     const assignedTrainerName = data.trainerName || (currentUser.role === 'trainer' ? currentUser.name : undefined);
-    const cleanEmail = normalizeEmail(data.email?.trim() || `${memberNumber.toLowerCase()}@client.takehealthglobal.com`);
+    const cleanEmail = (data.email?.trim() || `${memberNumber.toLowerCase()}@client.takehealthglobal.com`).toLowerCase();
 
     const newMember: Member = {
       id: newMemberId,
@@ -1184,7 +1241,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     setMembers(prev => [newMember, ...prev]);
-    void fsCreateMember(newMember).catch(() => {});
 
     const clientPortalAccount: UserProfile = {
       id: `user-client-${Date.now()}`,
@@ -1198,7 +1254,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       assignedPages: ROLE_DEFAULT_PAGES.member
     };
     setUsers(prev => [clientPortalAccount, ...prev]);
-    void fsCreateWorkspaceUser(clientPortalAccount, isAdminRole(currentUser.role)).catch(() => {});
 
     const resolvedAmountPaid =
       data.amountPaid !== undefined && Number.isFinite(Number(data.amountPaid)) && Number(data.amountPaid) >= 0
@@ -1227,7 +1282,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString()
     };
     setCycles(prev => [cycle1, ...prev]);
-    void fsCreateCycle(cycle1, cleanEmail).catch(() => {});
 
     const baselineMetric: FitnessMetric & { id: string; memberId: string } = {
       id: `met-${Date.now()}`,
@@ -1243,7 +1297,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       notes: 'Initial onboarding baseline measurement'
     };
     setMetrics(prev => [baselineMetric, ...prev]);
-    void fsCreateMetric(baselineMetric, cleanEmail).catch(() => {});
 
     addAuditEvent(
       'Member',
@@ -1254,8 +1307,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addNotification(
       'New Client Registered',
       `${newMember.fullName} (${memberNumber}) enrolled on ${plan.name} with QR & PIN ${clientPin}.`,
-      'success',
-      cleanEmail
+      'success'
     );
 
     return newMember;
@@ -1265,23 +1317,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateMemberProfile = (memberId: string, updates: Partial<Member>) => {
     const target = members.find(m => m.id === memberId);
     setMembers(prev => prev.map(m => (m.id === memberId ? { ...m, ...updates } : m)));
-    void fsUpdateMember(memberId, updates).catch(() => {});
 
     if (target && (updates.fullName || updates.email)) {
       const linkedUser = users.find(u => u.memberId === target.memberNumber);
       if (linkedUser) {
         const userPatch = {
           name: updates.fullName || linkedUser.name,
-          email: updates.email ? normalizeEmail(updates.email) : linkedUser.email
+          email: updates.email ? updates.email.trim().toLowerCase() : linkedUser.email
         };
         setUsers(prev => prev.map(u => (u.id === linkedUser.id ? { ...u, ...userPatch } : u)));
-        void fsUpdateWorkspaceUser(linkedUser.id, userPatch).catch(() => {});
       }
     }
     addAuditEvent('Member', memberId, 'Update Client Profile', `Updated profile details for ${target?.fullName || memberId}.`);
   };
 
-  // LOG REAL CLIENT PROGRESS
+  // LOG CLIENT PROGRESS
   const logClientProgress = (input: LogProgressInput) => {
     const member = members.find(m => m.id === input.memberId);
     if (!member) return;
@@ -1302,7 +1352,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     setMetrics(prev => [newMetric, ...prev]);
-    void fsCreateMetric(newMetric, member.email).catch(() => {});
 
     const memberPatch: Partial<Member> = {
       currentWeight: newMetric.weight,
@@ -1312,12 +1361,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       restingHeartRate: newMetric.heartRateAvg
     };
     setMembers(prev => prev.map(m => (m.id === member.id ? { ...m, ...memberPatch } : m)));
-    void fsUpdateMember(member.id, memberPatch).catch(() => {});
 
     const activeCycle = cycles.find(c => c.memberId === member.id && c.status === 'active');
     if (activeCycle) {
       setCycles(prev => prev.map(c => (c.id === activeCycle.id ? { ...c, endingWeight: newMetric.weight } : c)));
-      void fsUpdateCycle(activeCycle.id, { endingWeight: newMetric.weight }).catch(() => {});
     }
 
     const hasProgressBadge = achievements.some(
@@ -1334,7 +1381,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         category: 'weight'
       };
       setAchievements(prev => [newAch, ...prev]);
-      void fsCreateAchievement(newAch, member.email).catch(() => {});
     }
 
     addAuditEvent(
@@ -1346,20 +1392,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addNotification(
       'Client Progress Updated',
       `${member.fullName} updated to ${newMetric.weight} kg (${newMetric.notes}).`,
-      'success',
-      member.email
+      'success'
     );
   };
 
-  // ADD REAL WORKOUT SESSION
+  // ADD WORKOUT SESSION
   const addWorkoutSession = (session: Omit<WorkoutSession, 'id'>): WorkoutSession => {
-    const member = members.find(m => m.id === session.memberId);
     const created: WorkoutSession = {
       ...session,
       id: `wkt-${Date.now()}`
     };
     setWorkouts(prev => [created, ...prev]);
-    void fsCreateWorkout(created, member?.email || currentUser.email).catch(() => {});
 
     addAuditEvent(
       'Member',
@@ -1370,8 +1413,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     addNotification(
       'New Workout Assigned',
       `${created.trainerName} assigned "${created.title}" to ${created.memberName}.`,
-      'info',
-      member?.email
+      'info'
     );
     return created;
   };
@@ -1381,7 +1423,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!existing) return;
     const nextCompleted = !existing.completed;
     setWorkouts(prev => prev.map(w => (w.id === workoutId ? { ...w, completed: nextCompleted } : w)));
-    void fsUpdateWorkout(workoutId, { completed: nextCompleted }).catch(() => {});
   };
 
   const addMembershipPlan = (plan: Omit<MembershipPlan, 'id' | 'memberCount' | 'isActive'>): MembershipPlan => {
@@ -1392,7 +1433,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       memberCount: 0
     };
     setPlans(prev => [newPlan, ...prev]);
-    void fsCreatePlan(newPlan).catch(() => {});
     addAuditEvent('Plan', newPlan.id, 'Create Membership Plan', `Created plan "${newPlan.name}" (₦${newPlan.price.toLocaleString()} / ${newPlan.cycleDays} days).`);
     return newPlan;
   };
@@ -1434,16 +1474,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString()
     };
 
-    const prevActive = cycles.filter(c => c.memberId === memberId && c.status === 'active');
-    prevActive.forEach(c => {
-      void fsUpdateCycle(c.id, { status: 'completed', endingWeight: member.currentWeight }).catch(() => {});
-    });
-
     setCycles(prev => [
       newCycle,
       ...prev.map(c => (c.memberId === memberId && c.status === 'active' ? { ...c, status: 'completed' as const, endingWeight: member.currentWeight } : c))
     ]);
-    void fsCreateCycle(newCycle, member.email).catch(() => {});
 
     const memberPatch: Partial<Member> = {
       currentPlanId: plan.id,
@@ -1454,7 +1488,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       nextRenewalDate: endStr
     };
     setMembers(prev => prev.map(m => (m.id === memberId ? { ...m, ...memberPatch } : m)));
-    void fsUpdateMember(memberId, memberPatch).catch(() => {});
 
     addAuditEvent(
       'Member',
@@ -1462,7 +1495,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       'Renew Membership',
       `Renewed ${member.fullName} for Cycle ${nextCycleNumber} on ${plan.name}. Payment: ₦${Math.max(0, plan.price - discount).toLocaleString()}`
     );
-    addNotification('Membership Renewed', `${member.fullName} renewed for ${plan.cycleDays} days on ${plan.name}.`, 'success', member.email);
+    addNotification('Membership Renewed', `${member.fullName} renewed for ${plan.cycleDays} days on ${plan.name}.`, 'success');
 
     try {
       confetti({
@@ -1495,7 +1528,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ]
     };
     setRequests(prev => [newReq, ...prev]);
-    void fsCreateRequest(newReq).catch(() => {});
     addAuditEvent('Request', id, 'Submit Request', `New ${req.type} request created by ${currentUser.name} for ${req.departmentName}.`);
     addNotification('New Operational Request', `${req.title} submitted by ${currentUser.name}.`, 'info');
     return newReq;
@@ -1515,7 +1547,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       });
     }
     setRequests(prev => prev.map(r => (r.id === requestId ? { ...r, status, comments: updatedComments } : r)));
-    void fsUpdateRequest(requestId, { status, comments: updatedComments }).catch(() => {});
     addAuditEvent('Request', requestId, `Status Update: ${status}`, comment || `Updated to ${status}`);
     addNotification('Request Status Changed', `Request ${requestId} is now ${status}.`, 'info');
   };
@@ -1530,7 +1561,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       submittedBy: expense.submittedBy || currentUser.name
     };
     setExpenses(prev => [newExp, ...prev]);
-    void fsCreateExpense(newExp).catch(() => {});
     addAuditEvent('Expense', id, 'Submit Expense', `Submitted ₦${expense.amount.toLocaleString()} for ${expense.purpose}`);
     addNotification('Expense Awaiting Review', `₦${expense.amount.toLocaleString()} submitted by ${currentUser.name}.`, 'warning');
     return newExp;
@@ -1538,7 +1568,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const approveExpense = (expenseId: string) => {
     setExpenses(prev => prev.map(e => (e.id === expenseId ? { ...e, status: 'Approved', reviewerName: currentUser.name } : e)));
-    void fsUpdateExpense(expenseId, { status: 'Approved', reviewerName: currentUser.name }).catch(() => {});
     addAuditEvent('Expense', expenseId, 'Approve Expense', `Approved by ${currentUser.name}`);
     addNotification('Expense Approved', `Expense ${expenseId} was approved.`, 'success');
   };
@@ -1547,7 +1576,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setExpenses(prev =>
       prev.map(e => (e.id === expenseId ? { ...e, status: 'Rejected', reviewerName: currentUser.name, rejectionReason: reason } : e))
     );
-    void fsUpdateExpense(expenseId, { status: 'Rejected', reviewerName: currentUser.name, rejectionReason: reason }).catch(() => {});
     addAuditEvent('Expense', expenseId, 'Reject Expense', `Rejected by ${currentUser.name}. Reason: ${reason}`);
     addNotification('Expense Rejected', `Expense ${expenseId} was rejected.`, 'alert');
   };
@@ -1555,7 +1583,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const settleExpense = (expenseId: string) => {
     const now = getLocalDateStr();
     setExpenses(prev => prev.map(e => (e.id === expenseId ? { ...e, status: 'Settled', settlementDate: now } : e)));
-    void fsUpdateExpense(expenseId, { status: 'Settled', settlementDate: now }).catch(() => {});
     addAuditEvent('Expense', expenseId, 'Settle Expense', `Settled and disbursed on ${now}`);
     addNotification('Expense Settled', `Disbursement completed for ${expenseId}.`, 'success');
   };
@@ -1569,7 +1596,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       status: 'Not Started'
     };
     setDeliverables(prev => [newDeliv, ...prev]);
-    void fsCreateDeliverable(newDeliv).catch(() => {});
     addAuditEvent('Report', newDeliv.id, 'Create Deliverable', `Assigned deliverable "${newDeliv.title}" to ${newDeliv.ownerName}.`);
     return newDeliv;
   };
@@ -1577,7 +1603,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateDeliverableProgress = (id: string, progress: number, status?: Deliverable['status']) => {
     const determinedStatus = status || (progress === 100 ? 'Complete' : progress > 0 ? 'In Progress' : 'Not Started');
     setDeliverables(prev => prev.map(d => (d.id === id ? { ...d, progress, status: determinedStatus } : d)));
-    void fsUpdateDeliverable(id, { progress, status: determinedStatus }).catch(() => {});
   };
 
   // INVENTORY
@@ -1589,7 +1614,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       lastUpdated: todayStr
     };
     setInventory(prev => [newItem, ...prev]);
-    void fsCreateInventoryItem(newItem).catch(() => {});
     addAuditEvent('Inventory', newItem.id, 'Add Stock Item', `Added "${newItem.name}" (${newItem.sku}) with ${newItem.quantity} ${newItem.unit}.`);
     return newItem;
   };
@@ -1601,7 +1625,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const newQty = Math.max(0, item.quantity + qty);
     const todayStr = getLocalDateStr();
     setInventory(prev => prev.map(i => (i.id === itemId ? { ...i, quantity: newQty, lastUpdated: todayStr } : i)));
-    void fsUpdateInventoryItem(itemId, { quantity: newQty, lastUpdated: todayStr }).catch(() => {});
 
     const newMov: InventoryMovement = {
       id: `mov-${Date.now()}`,
@@ -1616,7 +1639,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       timestamp: `${todayStr} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     };
     setMovements(prev => [newMov, ...prev]);
-    void fsCreateInventoryMovement(newMov).catch(() => {});
 
     addAuditEvent('Inventory', itemId, `Inventory ${type}`, `${qty > 0 ? '+' : ''}${qty} ${item.unit}. New Stock: ${newQty}. Reason: ${reason}`);
 
@@ -1635,14 +1657,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       status: 'Submitted'
     };
     setReports(prev => [newRep, ...prev]);
-    void fsCreateReport(newRep).catch(() => {});
     addAuditEvent('Report', id, 'Submit Report', `${report.reportType} report for ${report.departmentName} submitted by ${report.submittedBy}.`);
     addNotification('Department Report Submitted', `${report.departmentName} submitted ${report.reportType} report.`, 'info');
   };
 
   const reviewDepartmentReport = (reportId: string, status: 'Approved' | 'Returned', feedback?: string) => {
     setReports(prev => prev.map(r => (r.id === reportId ? { ...r, status, reviewedBy: currentUser.name, feedback } : r)));
-    void fsUpdateReport(reportId, { status, reviewedBy: currentUser.name, feedback }).catch(() => {});
     addAuditEvent('Report', reportId, `Review Report: ${status}`, feedback || `Report ${status}`);
     addNotification('Report Reviewed', `Report ${reportId} marked as ${status}.`, 'info');
   };
@@ -1663,27 +1683,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       read: false
     };
     setNotifications(prev => [newCircular, ...prev]);
-    void fsCreateNotification(newCircular).catch(() => {});
     addAuditEvent('UserAccess', newCircular.id, 'Broadcast Official Circular', `Published circular: "${newCircular.title}"`);
   };
 
   const markNotificationAsRead = (id: string) => {
     setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
-    void fsMarkNotificationRead(id).catch(() => {});
   };
 
   const markAllNotificationsAsRead = () => {
-    const unread = notifications.filter(n => !n.read);
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-    unread.forEach(n => void fsMarkNotificationRead(n.id).catch(() => {}));
   };
 
   return (
     <AppContext.Provider
       value={{
         currentUser,
-        firebaseUser,
-        authLoading,
+        authLoading: false,
         authError,
         users,
         coachProfiles,
@@ -1719,7 +1734,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setIsMobileNavOpen,
 
         isAuthenticated,
-        signInWithGoogle,
+        loginWithPin,
+        quickLoginAs,
+        resetDemoData,
         logout,
         hasPageAccess,
         initializeClinicTemplates,

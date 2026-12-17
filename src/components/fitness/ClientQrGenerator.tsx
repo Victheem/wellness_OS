@@ -542,7 +542,7 @@ export const ClientQrGenerator: React.FC<ClientQrGeneratorProps> = ({
                   Direct Front Desk QR Verification &amp; Punch
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Verify this encrypted QR token right now and log real-time clock-in or clock-out attendance to Cloud Firestore.
+                  Verify this encrypted QR token right now and log real-time clock-in or clock-out attendance to the FitDesk Attendance Ledger.
                 </p>
               </div>
 

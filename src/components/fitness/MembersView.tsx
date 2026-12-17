@@ -127,113 +127,140 @@ export const MembersView: React.FC<MembersViewProps> = ({ onSelectMember }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-              {filtered.map(m => (
-                <tr
-                  key={m.id}
-                  className="hover:bg-emerald-50/40 transition-colors group cursor-pointer"
-                  onClick={() => onSelectMember(m.id)}
-                >
-                  {/* Member Cell */}
-                  <td className="py-3.5 pl-6 pr-3">
-                    <div className="flex items-center gap-3">
-                      <UserAvatar
-                        src={m.profilePhoto}
-                        name={m.fullName}
-                        className="h-10 w-10 rounded-full ring-1 ring-slate-200"
-                        textClassName="text-xs"
-                      />
-                      <div>
-                        <p className="font-extrabold text-slate-900 group-hover:text-[#15803D] transition-colors">
-                          {m.fullName}
-                        </p>
-                        <p className="font-mono text-[11px] text-slate-400">{m.memberNumber}</p>
-                      </div>
-                    </div>
-                  </td>
-
-                  {/* Plan */}
-                  <td className="px-3 py-3.5">
-                    <span className="font-bold text-slate-800">{m.currentPlanName}</span>
-                    <p className="text-[11px] text-slate-400">{m.totalCycleDays || 28} Days Cycle</p>
-                  </td>
-
-                  {/* Streak & Rate */}
-                  <td className="px-3 py-3.5">
-                    <div className="flex items-center gap-3">
-                      <span className="flex items-center gap-1 font-bold text-orange-600">
-                        <Flame className="h-3.5 w-3.5" /> {m.workoutStreak}d
-                      </span>
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-bold text-[#15803D] text-[10px]">
-                        {m.monthlyAttendanceRate}%
-                      </span>
-                    </div>
-                  </td>
-
-                  {/* Trainer */}
-                  <td className="px-3 py-3.5">
-                    <span className="text-slate-800 font-semibold">{m.trainerName || 'Self-Guided'}</span>
-                  </td>
-
-                  {/* Renewal Due */}
-                  <td className="px-3 py-3.5">
-                    <span
-                      className={`font-bold ${
-                        m.daysRemaining <= 3 ? 'text-rose-600 font-extrabold' : 'text-slate-800'
-                      }`}
-                    >
-                      {m.nextRenewalDate}
-                    </span>
-                    <p className="text-[10px] text-slate-400">
-                      {m.daysRemaining} days remaining
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-14 px-6 text-center">
+                    <p className="text-sm font-black text-slate-800">
+                      {members.length === 0
+                        ? 'No clients registered yet'
+                        : 'No matching clients found'}
                     </p>
-                  </td>
-
-                  {/* Floor Status */}
-                  <td className="px-3 py-3.5">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                        m.isCurrentlyCheckedIn
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          m.isCurrentlyCheckedIn ? 'bg-[#8CE024] animate-ping' : 'bg-slate-400'
-                        }`}
-                      />
-                      {m.isCurrentlyCheckedIn ? 'In Gym 🏋️' : 'Away'}
-                    </span>
-                  </td>
-
-                  {/* Action */}
-                  <td className="py-3.5 pl-3 pr-6 text-right" onClick={e => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-2">
-                      {m.isCurrentlyCheckedIn ? (
-                        <button
-                          onClick={() => checkOutMember(m.id)}
-                          className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
-                        >
-                          Check Out
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => checkInMember(m.id)}
-                          className="rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-[#15803D] hover:bg-emerald-100"
-                        >
-                          Check In
-                        </button>
-                      )}
+                    <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                      {members.length === 0
+                        ? 'Register a new client with the 12-section TakeHealth Fitness Assessment to issue their Member ID, 4-digit PIN, and QR Pass.'
+                        : 'Try clearing your search or status filter.'}
+                    </p>
+                    {members.length === 0 && (
                       <button
-                        onClick={() => onSelectMember(m.id)}
-                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        type="button"
+                        onClick={() => setIsQuickActionModalOpen(true)}
+                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#086938] px-4 py-2.5 text-xs font-black text-white hover:bg-[#064e29] cursor-pointer"
                       >
-                        <ChevronRight className="h-4 w-4" />
+                        <UserPlus className="h-4 w-4 text-[#8CE024]" />
+                        <span>Register First Client</span>
                       </button>
-                    </div>
+                    )}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filtered.map(m => (
+                  <tr
+                    key={m.id}
+                    className="hover:bg-emerald-50/40 transition-colors group cursor-pointer"
+                    onClick={() => onSelectMember(m.id)}
+                  >
+                    {/* Member Cell */}
+                    <td className="py-3.5 pl-6 pr-3">
+                      <div className="flex items-center gap-3">
+                        <UserAvatar
+                          src={m.profilePhoto}
+                          name={m.fullName}
+                          className="h-10 w-10 rounded-full ring-1 ring-slate-200"
+                          textClassName="text-xs"
+                        />
+                        <div>
+                          <p className="font-extrabold text-slate-900 group-hover:text-[#15803D] transition-colors">
+                            {m.fullName}
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-400">{m.memberNumber}</p>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Plan */}
+                    <td className="px-3 py-3.5">
+                      <span className="font-bold text-slate-800">{m.currentPlanName}</span>
+                      <p className="text-[11px] text-slate-400">{m.totalCycleDays || 28} Days Cycle</p>
+                    </td>
+
+                    {/* Streak & Rate */}
+                    <td className="px-3 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <span className="flex items-center gap-1 font-bold text-orange-600">
+                          <Flame className="h-3.5 w-3.5" /> {m.workoutStreak}d
+                        </span>
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-bold text-[#15803D] text-[10px]">
+                          {m.monthlyAttendanceRate}%
+                        </span>
+                      </div>
+                    </td>
+
+                    {/* Trainer */}
+                    <td className="px-3 py-3.5">
+                      <span className="text-slate-800 font-semibold">{m.trainerName || 'Self-Guided'}</span>
+                    </td>
+
+                    {/* Renewal Due */}
+                    <td className="px-3 py-3.5">
+                      <span
+                        className={`font-bold ${
+                          m.daysRemaining <= 3 ? 'text-rose-600 font-extrabold' : 'text-slate-800'
+                        }`}
+                      >
+                        {m.nextRenewalDate}
+                      </span>
+                      <p className="text-[10px] text-slate-400">
+                        {m.daysRemaining} days remaining
+                      </p>
+                    </td>
+
+                    {/* Floor Status */}
+                    <td className="px-3 py-3.5">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                          m.isCurrentlyCheckedIn
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            m.isCurrentlyCheckedIn ? 'bg-[#8CE024] animate-ping' : 'bg-slate-400'
+                          }`}
+                        />
+                        {m.isCurrentlyCheckedIn ? 'In Gym 🏋️' : 'Away'}
+                      </span>
+                    </td>
+
+                    {/* Action */}
+                    <td className="py-3.5 pl-3 pr-6 text-right" onClick={e => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-2">
+                        {m.isCurrentlyCheckedIn ? (
+                          <button
+                            onClick={() => checkOutMember(m.id)}
+                            className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                          >
+                            Check Out
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => checkInMember(m.id)}
+                            className="rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-[#15803D] hover:bg-emerald-100"
+                          >
+                            Check In
+                          </button>
+                        )}
+                        <button
+                          onClick={() => onSelectMember(m.id)}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

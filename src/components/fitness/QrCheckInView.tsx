@@ -339,7 +339,7 @@ export const QrCheckInView: React.FC<QrCheckInViewProps> = ({ onBack }) => {
               <div className="my-3">
                 <LiveQrCameraScanner
                   onScan={processScannedOrEnteredCode}
-                  disabled={!isAuthenticated || isProcessing}
+                  disabled={isProcessing}
                 />
               </div>
 

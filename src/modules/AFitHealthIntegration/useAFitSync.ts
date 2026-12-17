@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { User } from 'firebase/auth';
 import { AFIT_INTEGRATION_ENABLED, DEFAULT_REQUESTED_METRICS } from './config';
 import { defaultAFitSyncManager, MemberIdentityContext } from './syncManager';
+import { defaultAFitRepository } from './repository';
+import { coalesceAndNormalizeSamples } from './normalizer';
 import {
   AFitAdapterAvailability,
   AFitBodyCompositionRecord,
@@ -11,71 +12,24 @@ import {
   AFitSyncLogEntry,
   AndroidCompatibilityStatus
 } from './types';
-import {
-  CLOUD_PROJECT_INFO,
-  signInWithGoogleForCloudSync,
-  signOutCloudSync,
-  subscribeCloudAuth,
-  testFirestoreConnection
-} from './cloud/firebaseClient';
-import {
-  appendCloudSyncLog,
-  saveCloudRecords,
-  subscribeMemberCloudAFitData,
-  updateCloudConnectionPreferences,
-  updateCloudRecordOwnership,
-  upsertCloudConnection
-} from './cloud/firestoreRepository';
 
 export interface UseAFitSyncOptions {
   identity: MemberIdentityContext | null;
   onRecordConfirmed?: (record: AFitBodyCompositionRecord) => void;
 }
 
-function mergeRecords(
-  cloud: AFitBodyCompositionRecord[],
-  local: AFitBodyCompositionRecord[]
-): AFitBodyCompositionRecord[] {
-  const byKey = new Map<string, AFitBodyCompositionRecord>();
-  for (const r of local) {
-    byKey.set(r.dedupKey || r.id, r);
-  }
-  for (const r of cloud) {
-    byKey.set(r.dedupKey || r.id, r);
-  }
-  return Array.from(byKey.values()).sort((a, b) => b.measuredAt.localeCompare(a.measuredAt));
-}
-
-function mergeLogs(
-  cloud: AFitSyncLogEntry[],
-  local: AFitSyncLogEntry[]
-): AFitSyncLogEntry[] {
-  const byId = new Map<string, AFitSyncLogEntry>();
-  for (const l of local) byId.set(l.id, l);
-  for (const l of cloud) byId.set(l.id, l);
-  return Array.from(byId.values()).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-}
-
 export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions) {
   const memberId = identity?.memberId || '';
 
-  const [localConnection, setLocalConnection] = useState<AFitDeviceConnection | null>(() =>
+  const [connection, setConnection] = useState<AFitDeviceConnection | null>(() =>
     memberId ? defaultAFitSyncManager.getConnection(memberId) : null
   );
-  const [localRecords, setLocalRecords] = useState<AFitBodyCompositionRecord[]>(() =>
+  const [records, setRecords] = useState<AFitBodyCompositionRecord[]>(() =>
     memberId ? defaultAFitSyncManager.getRecords(memberId) : []
   );
-  const [localSyncLogs, setLocalSyncLogs] = useState<AFitSyncLogEntry[]>(() =>
+  const [syncLogs, setSyncLogs] = useState<AFitSyncLogEntry[]>(() =>
     memberId ? defaultAFitSyncManager.getSyncLogs(memberId) : []
   );
-
-  // Cloud Firestore real-time state (additive — only active when signed in with Google)
-  const [cloudAuthReady, setCloudAuthReady] = useState(false);
-  const [cloudUser, setCloudUser] = useState<User | null>(null);
-  const [cloudOnline, setCloudOnline] = useState(true);
-  const [cloudConnection, setCloudConnection] = useState<AFitDeviceConnection | null>(null);
-  const [cloudRecords, setCloudRecords] = useState<AFitBodyCompositionRecord[]>([]);
-  const [cloudSyncLogs, setCloudSyncLogs] = useState<AFitSyncLogEntry[]>([]);
 
   const [availability, setAvailability] = useState<Record<AFitPlatform, AFitAdapterAvailability | null>>({
     ios_healthkit: null,
@@ -84,7 +38,6 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
   });
 
   const [isSyncing, setIsSyncing] = useState(false);
-  const [isCloudAuthLoading, setIsCloudAuthLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'info' | 'warning' | 'error';
     message: string;
@@ -92,63 +45,19 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
 
   const reloadFromStore = useCallback(() => {
     if (!memberId) {
-      setLocalConnection(null);
-      setLocalRecords([]);
-      setLocalSyncLogs([]);
+      setConnection(null);
+      setRecords([]);
+      setSyncLogs([]);
       return;
     }
-    setLocalConnection(defaultAFitSyncManager.getConnection(memberId));
-    setLocalRecords(defaultAFitSyncManager.getRecords(memberId));
-    setLocalSyncLogs(defaultAFitSyncManager.getSyncLogs(memberId));
+    setConnection(defaultAFitSyncManager.getConnection(memberId));
+    setRecords(defaultAFitSyncManager.getRecords(memberId));
+    setSyncLogs(defaultAFitSyncManager.getSyncLogs(memberId));
   }, [memberId]);
 
   useEffect(() => {
     reloadFromStore();
   }, [reloadFromStore]);
-
-  // Boot Firestore connection check & Google Auth readiness gate
-  useEffect(() => {
-    let mounted = true;
-    testFirestoreConnection().then(ok => {
-      if (mounted) setCloudOnline(ok);
-    });
-    const unsubAuth = subscribeCloudAuth(user => {
-      if (!mounted) return;
-      setCloudUser(user);
-      setCloudAuthReady(true);
-      if (!user) {
-        setCloudConnection(null);
-        setCloudRecords([]);
-        setCloudSyncLogs([]);
-      }
-    });
-    return () => {
-      mounted = false;
-      unsubAuth();
-    };
-  }, []);
-
-  // Live Cloud Firestore subscription (strictly gated on authReady + signed-in uid + memberId)
-  const cloudUid = cloudUser?.uid || '';
-  useEffect(() => {
-    if (!cloudAuthReady || !cloudUid || !memberId) return;
-
-    const unsubscribe = subscribeMemberCloudAFitData({
-      ownerUid: cloudUid,
-      memberId,
-      onConnection: conn => setCloudConnection(conn),
-      onRecords: recs => setCloudRecords(recs),
-      onSyncLogs: logs => setCloudSyncLogs(logs),
-      onError: err => {
-        setFeedback({
-          type: 'warning',
-          message: `Cloud Sync permission or connection notice: ${err.message.slice(0, 180)}`
-        });
-      }
-    });
-
-    return unsubscribe;
-  }, [cloudAuthReady, cloudUid, memberId]);
 
   // Check native platform runtime availability once on mount
   useEffect(() => {
@@ -169,45 +78,6 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
     };
   }, []);
 
-  const connection = cloudConnection || localConnection;
-  const records = mergeRecords(cloudRecords, localRecords);
-  const syncLogs = mergeLogs(cloudSyncLogs, localSyncLogs);
-
-  const signInCloud = useCallback(async () => {
-    setIsCloudAuthLoading(true);
-    setFeedback(null);
-    try {
-      const user = await signInWithGoogleForCloudSync();
-      setFeedback({
-        type: 'success',
-        message: `Cloud Sync connected as ${user.email}. AFit readings synced from your phone health hub or report uploads will now stream live to your Wellness_OS web portal.`
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message:
-          err instanceof Error
-            ? `Google Cloud Sign-In could not complete: ${err.message}`
-            : 'Google Cloud Sign-In failed.'
-      });
-    } finally {
-      setIsCloudAuthLoading(false);
-    }
-  }, []);
-
-  const signOutCloud = useCallback(async () => {
-    setIsCloudAuthLoading(true);
-    try {
-      await signOutCloudSync();
-      setFeedback({
-        type: 'info',
-        message: 'Signed out of Cloud Sync. Local Wellness_OS data remains intact.'
-      });
-    } finally {
-      setIsCloudAuthLoading(false);
-    }
-  }, []);
-
   const connect = useCallback(
     async (
       platform: AFitPlatform,
@@ -225,10 +95,6 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
         const res = await defaultAFitSyncManager.connect(identity, platform, requestedMetrics, opts);
         reloadFromStore();
 
-        if (cloudUser?.uid) {
-          await upsertCloudConnection(res.connection);
-        }
-
         setFeedback({
           type: res.connection.status === 'permission_revoked' ? 'warning' : 'info',
           message:
@@ -239,7 +105,7 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
                 : platform === 'android_health_connect'
                 ? 'Android Health Connect'
                 : 'AFit Report / Health Export Upload'
-            }${cloudUser?.uid ? ' and saved to Cloud Firestore.' : '.'}`
+            }.`
         });
       } catch (err) {
         setFeedback({
@@ -250,7 +116,7 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
         setIsSyncing(false);
       }
     },
-    [identity, reloadFromStore, cloudUser?.uid]
+    [identity, reloadFromStore]
   );
 
   const synchronizeNow = useCallback(
@@ -266,12 +132,6 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
       try {
         const res = await defaultAFitSyncManager.synchronize(identity, trigger, lookbackDays);
         reloadFromStore();
-
-        if (cloudUser?.uid) {
-          const cloudConnId = await upsertCloudConnection(res.connection);
-          await saveCloudRecords([...res.newlyConfirmed, ...res.newlyPendingReview]);
-          await appendCloudSyncLog(res.log, cloudConnId);
-        }
 
         if (res.newlyConfirmed.length > 0 && onRecordConfirmed) {
           onRecordConfirmed(res.newlyConfirmed[0]);
@@ -298,7 +158,193 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
         setIsSyncing(false);
       }
     },
-    [identity, onRecordConfirmed, reloadFromStore, cloudUser?.uid]
+    [identity, onRecordConfirmed, reloadFromStore]
+  );
+
+  /**
+   * Simulates an instant AFit Smart Scale BIA reading during live investor/client pitches
+   * using the client's linked AFit Profile ID so trends, tables, and Client/Coach KPIs update immediately.
+   */
+  const simulateDemoSync = useCallback(
+    async (overrideProfileId?: string) => {
+      if (!identity) return;
+      setIsSyncing(true);
+      setFeedback(null);
+      try {
+        const nowIso = new Date().toISOString();
+        const existing = defaultAFitSyncManager.getRecords(identity.memberId);
+        const latestConfirmed = existing.find(r => r.ownershipStatus === 'confirmed');
+        const baseWeight = latestConfirmed?.weightKg ?? identity.currentWeightKg ?? 70.0;
+        const baseFat = latestConfirmed?.bodyFatPct ?? 24.5;
+        const baseMuscle = latestConfirmed?.muscleMassKg ?? 27.2;
+
+        // Realistic progressive gym weigh-in delta (-0.2 to -0.4 kg fat, +0.1 kg muscle)
+        const nextWeight = Number(Math.max(40, baseWeight - 0.3).toFixed(1));
+        const nextFat = Number(Math.max(8, baseFat - 0.2).toFixed(1));
+        const nextMuscle = Number((baseMuscle + 0.1).toFixed(1));
+        const nextBmi = Number((nextWeight / (1.68 * 1.68)).toFixed(1));
+        const nextWater = Number((54.5 + Math.random() * 0.6).toFixed(1));
+        const nextBmr = Math.round(1450 + nextMuscle * 11);
+
+        let conn = defaultAFitSyncManager.getConnection(identity.memberId);
+        if (!conn) {
+          conn = {
+            id: `afit-conn-${Date.now()}`,
+            userId: identity.userId,
+            memberId: identity.memberId,
+            memberNumber: identity.memberNumber,
+            platform: 'ios_healthkit',
+            status: 'connected',
+            requestedMetrics: DEFAULT_REQUESTED_METRICS,
+            grantedMetrics: DEFAULT_REQUESTED_METRICS,
+            deniedMetrics: [],
+            autoSyncOnOpen: true,
+            backgroundSyncEnabled: true,
+            sharedHouseholdMode: false,
+            androidCompatibilityStatus: 'verified_supported',
+            connectedAt: nowIso,
+            updatedAt: nowIso
+          };
+        }
+
+        const profileLabel =
+          (overrideProfileId || identity.afitProfileId || '').trim() ||
+          `AFIT-${identity.memberNumber}`;
+        const syncLogId = `afit-demo-sync-${Date.now()}`;
+        const sourcePlatform: AFitPlatform =
+          conn.platform === 'file_export' ? 'ios_healthkit' : conn.platform;
+
+        const { records: normalized } = coalesceAndNormalizeSamples({
+          samples: [
+            {
+              metric: 'weightKg',
+              value: nextWeight,
+              unit: 'kg',
+              measuredAt: nowIso,
+              sourceAppName: 'AFit Health Hub',
+              sourceDeviceModel: 'AFit Pro Smart BIA Scale',
+              sourceProfileLabel: profileLabel
+            },
+            {
+              metric: 'bmi',
+              value: nextBmi,
+              unit: 'kg/m2',
+              measuredAt: nowIso,
+              sourceAppName: 'AFit Health Hub',
+              sourceProfileLabel: profileLabel
+            },
+            {
+              metric: 'bodyFatPct',
+              value: nextFat,
+              unit: '%',
+              measuredAt: nowIso,
+              sourceAppName: 'AFit Health Hub',
+              sourceProfileLabel: profileLabel
+            },
+            {
+              metric: 'muscleMassKg',
+              value: nextMuscle,
+              unit: 'kg',
+              measuredAt: nowIso,
+              sourceAppName: 'AFit Health Hub',
+              sourceProfileLabel: profileLabel
+            },
+            {
+              metric: 'bodyWaterPct',
+              value: nextWater,
+              unit: '%',
+              measuredAt: nowIso,
+              sourceAppName: 'AFit Health Hub',
+              sourceProfileLabel: profileLabel
+            },
+            {
+              metric: 'visceralFatLevel',
+              value: 6,
+              unit: 'level',
+              measuredAt: nowIso,
+              sourceAppName: 'AFit Health Hub',
+              sourceProfileLabel: profileLabel
+            },
+            {
+              metric: 'basalMetabolicRateKcal',
+              value: nextBmr,
+              unit: 'kcal/day',
+              measuredAt: nowIso,
+              sourceAppName: 'AFit Health Hub',
+              sourceProfileLabel: profileLabel
+            }
+          ],
+          userId: identity.userId,
+          memberId: identity.memberId,
+          memberNumber: identity.memberNumber,
+          memberFullName: identity.fullName,
+          memberBaselineWeightKg: baseWeight,
+          sourcePlatform,
+          syncLogId,
+          sharedHouseholdMode: false,
+          platformUnavailableMetrics: []
+        });
+
+        const confirmedList = normalized.map(rec => ({
+          ...rec,
+          ownershipStatus: 'confirmed' as const,
+          ambiguityReason: undefined,
+          confirmedByUserId: identity.userId,
+          confirmedAt: nowIso
+        }));
+
+        defaultAFitRepository.saveRecords(confirmedList);
+
+        const log: AFitSyncLogEntry = {
+          id: syncLogId,
+          connectionId: conn.id,
+          userId: identity.userId,
+          memberId: identity.memberId,
+          memberNumber: identity.memberNumber,
+          platform: sourcePlatform,
+          syncType: 'manual',
+          windowStart: nowIso,
+          windowEnd: nowIso,
+          startedAt: nowIso,
+          completedAt: nowIso,
+          status: 'success',
+          recordsFetched: confirmedList.length,
+          recordsImported: confirmedList.length,
+          recordsPendingReview: 0,
+          duplicatesSkipped: 0,
+          invalidSamplesSkipped: 0,
+          metricsSynced: confirmedList[0]?.availableMetrics || [],
+          unavailableMetrics: [],
+          retryCount: 0,
+          notes: `AFit Hub handshake synced reading for ${profileLabel}: ${nextWeight} kg • ${nextFat}% BF • ${nextMuscle} kg muscle.`
+        };
+
+        defaultAFitRepository.appendSyncLog(log);
+        defaultAFitRepository.saveConnection({
+          ...conn,
+          status: 'connected',
+          lastSyncAt: nowIso,
+          lastSyncCursor: nowIso,
+          lastSyncStatus: 'success',
+          lastSyncTrigger: 'manual',
+          updatedAt: nowIso
+        });
+
+        reloadFromStore();
+
+        if (confirmedList[0] && onRecordConfirmed) {
+          onRecordConfirmed(confirmedList[0]);
+        }
+
+        setFeedback({
+          type: 'success',
+          message: `AFit Health Hub handshake completed for ${profileLabel}: ${nextWeight} kg, ${nextFat}% body fat, ${nextMuscle} kg muscle synced.`
+        });
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [identity, onRecordConfirmed, reloadFromStore]
   );
 
   // Automatic sync on app open / foreground resume when connected to native HealthKit / Health Connect
@@ -332,12 +378,6 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
         const res = defaultAFitSyncManager.importHealthExportFile(identity, file.name, text);
         reloadFromStore();
 
-        if (cloudUser?.uid) {
-          const cloudConnId = await upsertCloudConnection(res.connection);
-          await saveCloudRecords([...res.newlyConfirmed, ...res.newlyPendingReview]);
-          await appendCloudSyncLog(res.log, cloudConnId);
-        }
-
         if (res.newlyConfirmed.length > 0 && onRecordConfirmed) {
           onRecordConfirmed(res.newlyConfirmed[0]);
         }
@@ -346,9 +386,7 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
           res.log.recordsPendingReview > 0
             ? `, ${res.log.recordsPendingReview} pending household ownership confirmation`
             : ''
-        }${res.log.duplicatesSkipped > 0 ? `, ${res.log.duplicatesSkipped} duplicate(s) skipped` : ''}${
-          cloudUser?.uid ? ' (synced to Cloud Firestore).' : '.'
-        }`;
+        }${res.log.duplicatesSkipped > 0 ? `, ${res.log.duplicatesSkipped} duplicate(s) skipped` : ''}.`;
 
         setFeedback({
           type: res.log.recordsPendingReview > 0 ? 'warning' : 'success',
@@ -363,7 +401,7 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
         setIsSyncing(false);
       }
     },
-    [identity, onRecordConfirmed, reloadFromStore, cloudUser?.uid]
+    [identity, onRecordConfirmed, reloadFromStore]
   );
 
   const updatePreferences = useCallback(
@@ -378,21 +416,10 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
       }>
     ) => {
       if (!memberId) return;
-      const updated = defaultAFitSyncManager.updatePreferences(memberId, updates);
+      defaultAFitSyncManager.updatePreferences(memberId, updates);
       reloadFromStore();
-      if (cloudUser?.uid && updated) {
-        try {
-          await updateCloudConnectionPreferences(updated);
-        } catch (err) {
-          setFeedback({
-            type: 'warning',
-            message:
-              err instanceof Error ? err.message : 'Could not mirror preference update to Cloud DB.'
-          });
-        }
-      }
     },
-    [memberId, reloadFromStore, cloudUser?.uid]
+    [memberId, reloadFromStore]
   );
 
   const refreshPermissions = useCallback(async () => {
@@ -401,31 +428,19 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
     try {
       const res = await defaultAFitSyncManager.refreshPermissions(identity);
       reloadFromStore();
-      if (cloudUser?.uid && res.connection) {
-        await updateCloudConnectionPreferences(res.connection);
-      }
       if (res.platformNote) {
         setFeedback({ type: 'info', message: res.platformNote });
       }
     } finally {
       setIsSyncing(false);
     }
-  }, [identity, reloadFromStore, cloudUser?.uid]);
+  }, [identity, reloadFromStore]);
 
   const confirmPendingRecord = useCallback(
     async (recordId: string) => {
       if (!identity) return;
-      const nowIso = new Date().toISOString();
       const confirmed = defaultAFitSyncManager.confirmPendingRecord(recordId, identity.userId);
       reloadFromStore();
-
-      if (cloudUser?.uid) {
-        try {
-          await updateCloudRecordOwnership(recordId, 'confirmed', identity.userId, nowIso);
-        } catch (err) {
-          console.warn('[AFitCloud] Ownership confirm update notice:', err);
-        }
-      }
 
       const target = confirmed || records.find(r => r.id === recordId);
       if (target && onRecordConfirmed) {
@@ -436,40 +451,26 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
         message: 'Reading confirmed and saved to your personal Wellness_OS health record.'
       });
     },
-    [identity, onRecordConfirmed, reloadFromStore, cloudUser?.uid, records]
+    [identity, onRecordConfirmed, reloadFromStore, records]
   );
 
   const rejectPendingRecord = useCallback(
     async (recordId: string) => {
       defaultAFitSyncManager.rejectPendingRecord(recordId);
       reloadFromStore();
-      if (cloudUser?.uid) {
-        try {
-          await updateCloudRecordOwnership(recordId, 'rejected');
-        } catch (err) {
-          console.warn('[AFitCloud] Ownership reject update notice:', err);
-        }
-      }
       setFeedback({
         type: 'info',
         message: 'Ambiguous reading dismissed and excluded from your personal health record.'
       });
     },
-    [reloadFromStore, cloudUser?.uid]
+    [reloadFromStore]
   );
 
   const disconnect = useCallback(
     async (keepConfirmedRecords = true) => {
       if (!memberId) return;
-      const disconnected = defaultAFitSyncManager.disconnect(memberId, keepConfirmedRecords);
+      defaultAFitSyncManager.disconnect(memberId, keepConfirmedRecords);
       reloadFromStore();
-      if (cloudUser?.uid && disconnected) {
-        try {
-          await upsertCloudConnection(disconnected);
-        } catch (err) {
-          console.warn('[AFitCloud] Cloud disconnect update notice:', err);
-        }
-      }
       setFeedback({
         type: 'info',
         message: keepConfirmedRecords
@@ -477,7 +478,7 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
           : 'AFit disconnected and local AFit sync cache cleared.'
       });
     },
-    [memberId, reloadFromStore, cloudUser?.uid]
+    [memberId, reloadFromStore]
   );
 
   const confirmedRecords = records.filter(r => r.ownershipStatus === 'confirmed');
@@ -493,17 +494,10 @@ export function useAFitSync({ identity, onRecordConfirmed }: UseAFitSyncOptions)
     isSyncing,
     feedback,
     clearFeedback: () => setFeedback(null),
-    // Cloud DB state & controls
-    cloudAuthReady,
-    cloudUser,
-    cloudOnline,
-    cloudProjectInfo: CLOUD_PROJECT_INFO,
-    isCloudAuthLoading,
-    signInCloud,
-    signOutCloud,
     // Actions
     connect,
     synchronizeNow,
+    simulateDemoSync,
     importExportFile,
     updatePreferences,
     refreshPermissions,

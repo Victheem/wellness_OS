@@ -7,6 +7,7 @@ import { QuickActionModal } from './components/common/QuickActionModal';
 import { CheckInOutStation } from './components/fitness/CheckInOutStation';
 import { StaffQrPassModal } from './components/fitness/StaffQrPassModal';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { PitchGuideOverlay } from './components/common/PitchGuideOverlay';
 
 import { OnboardingPage } from './components/onboarding/OnboardingPage';
 import { LoginPage } from './components/auth/LoginPage';
@@ -67,6 +68,7 @@ const MainAppContent: React.FC = () => {
     if (currentUser.role === 'member') return 'client-portal';
     if (currentUser.role === 'trainer') return 'trainers';
     if (currentUser.role === 'receptionist') return 'reception';
+    if (currentUser.role === 'dental_doctor' || currentUser.role === 'nutritionist' || currentUser.role === 'spa_specialist') return 'departments';
     if (currentUser.role === 'finance_reviewer') return 'expenses';
     if (currentUser.role === 'procurement_reviewer' || currentUser.role === 'facilities_reviewer') return 'requests';
     if (currentUser.role === 'dept_lead') return 'departments';
@@ -310,6 +312,8 @@ const MainAppContent: React.FC = () => {
         isOpen={isQuickActionModalOpen}
         onClose={() => setIsQuickActionModalOpen(false)}
       />
+
+      <PitchGuideOverlay />
     </div>
   );
 };

@@ -5,17 +5,14 @@ import {
   Bluetooth,
   CheckCircle2,
   Clock,
-  Cloud,
-  CloudOff,
   Download,
   History,
   Info,
-  LogIn,
-  LogOut,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Unplug,
   Upload,
   Users,
@@ -38,6 +35,7 @@ import {
   AndroidCompatibilityStatus
 } from '../types';
 import { useAFitSync } from '../useAFitSync';
+import { InfoTooltip } from '../../../components/common/InfoTooltip';
 
 interface AFitConnectedDevicesPanelProps {
   identity: MemberIdentityContext;
@@ -85,14 +83,9 @@ export const AFitConnectedDevicesPanel: React.FC<AFitConnectedDevicesPanelProps>
     isSyncing,
     feedback,
     clearFeedback,
-    cloudAuthReady,
-    cloudUser,
-    cloudOnline,
-    isCloudAuthLoading,
-    signInCloud,
-    signOutCloud,
     connect,
     synchronizeNow,
+    simulateDemoSync,
     importExportFile,
     updatePreferences,
     refreshPermissions,
@@ -233,57 +226,41 @@ export const AFitConnectedDevicesPanel: React.FC<AFitConnectedDevicesPanelProps>
         className="hidden"
       />
 
-      {/* Cloud Database Sync Bar (Phone Health Hub -> Cloud Firestore -> Wellness_OS Web) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/20 px-4 py-3 text-xs">
+      {/* AFit Health Hub Live Demo Sync Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 px-4 py-3 text-xs">
         <div className="flex items-start gap-2.5">
-          <div className="rounded-xl bg-blue-100 dark:bg-blue-950 p-2 text-blue-700 dark:text-blue-300 shrink-0">
-            {cloudOnline ? <Cloud className="h-4 w-4" /> : <CloudOff className="h-4 w-4" />}
+          <div className="rounded-xl bg-emerald-100 dark:bg-emerald-950 p-2 text-[#086938] dark:text-[#82C326] shrink-0">
+            <Sparkles className="h-4 w-4" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-black text-slate-900 dark:text-white">
-                Cloud Database Sync (Phone Health Hub → Web App)
+              <span className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                <span>AFit Health Hub • Pitch Demo Mode</span>
+                <InfoTooltip
+                  title="AFit Body Mass Composition Sync"
+                  text="Simulates or parses real AFit smart scale BIA readings (weight, body fat %, muscle mass, water %, visceral fat, BMR) and saves verified records into this client's health profile."
+                />
               </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                  cloudUser
-                    ? 'bg-emerald-100 dark:bg-emerald-950 text-[#086938] dark:text-[#82C326]'
-                    : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                {cloudUser ? `Live Cloud DB • ${cloudUser.email}` : 'Local Only (Sign In for Cloud Sync)'}
+              <span className="rounded-full px-2 py-0.5 text-[10px] font-black bg-emerald-100 dark:bg-emerald-950 text-[#086938] dark:text-[#82C326]">
+                Ready for Live Handshake
               </span>
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
-              {cloudUser
-                ? `Real-time Firestore sync active for Member ${identity.memberNumber}. Readings uploaded from your phone or synced via Apple Health / Health Connect stream straight into your web profile.`
-                : 'Sign in with Google to activate real-time Cloud Firestore sync so AFit scale readings from your phone automatically appear across web and coach portals.'}
+              Demonstrate live AFit scale readings for Member {identity.memberNumber} or upload a real AFit CSV / Apple Health XML / Health Connect JSON export.
             </p>
           </div>
         </div>
 
         <div className="shrink-0">
-          {cloudUser ? (
-            <button
-              type="button"
-              onClick={signOutCloud}
-              disabled={isCloudAuthLoading}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out Cloud</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={signInCloud}
-              disabled={!cloudAuthReady || isCloudAuthLoading}
-              className="flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3.5 py-2 text-xs font-black text-white shadow-xs cursor-pointer"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>{isCloudAuthLoading ? 'Connecting...' : 'Sign in with Google'}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => simulateDemoSync(afitIdInput.trim() || undefined)}
+            disabled={isSyncing}
+            className="flex items-center gap-1.5 rounded-xl bg-[#086938] hover:bg-[#064e29] disabled:opacity-60 px-3.5 py-2 text-xs font-black text-white shadow-xs cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 text-[#82C326] ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>{isSyncing ? 'Syncing...' : 'Simulate AFit Scale Reading'}</span>
+          </button>
         </div>
       </div>
 
@@ -291,8 +268,12 @@ export const AFitConnectedDevicesPanel: React.FC<AFitConnectedDevicesPanelProps>
       <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-2.5 text-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <p className="font-black text-slate-900 dark:text-white">
-              AFit Profile ID &amp; Cloud Hub Handshake
+            <p className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+              <span>AFit Profile ID &amp; Hub Handshake</span>
+              <InfoTooltip
+                title="AFit ID Handshake"
+                text="Enter the client's AFit Profile ID (e.g. AFIT-JOHN-01) and click Save & Sync Handshake to bind their smart scale identity and pull their latest body composition metrics."
+              />
             </p>
             <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
               Enter your AFit App Profile ID or username to link and auto-match your body composition readings from Apple Health, Health Connect, or AFit Export uploads.
@@ -312,11 +293,9 @@ export const AFitConnectedDevicesPanel: React.FC<AFitConnectedDevicesPanelProps>
             if (!cleanId) return;
             onSaveAfitProfileId?.(cleanId);
             setHandshakeNotice(
-              `AFit Profile ID "${cleanId}" saved and linked to ${identity.memberNumber}.`
+              `AFit Profile ID "${cleanId}" saved and synced for ${identity.memberNumber}.`
             );
-            if (isConnected && connection?.platform !== 'file_export') {
-              await synchronizeNow('manual');
-            }
+            await simulateDemoSync(cleanId);
           }}
           className="flex flex-col sm:flex-row gap-2"
         >

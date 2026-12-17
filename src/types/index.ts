@@ -4,6 +4,9 @@ export type Role =
   | 'gym_admin'
   | 'receptionist'
   | 'trainer'
+  | 'dental_doctor'
+  | 'nutritionist'
+  | 'spa_specialist'
   | 'dept_lead'
   | 'dept_staff'
   | 'finance_reviewer'
@@ -47,6 +50,7 @@ export interface UserProfile {
   name: string;
   email: string;
   role: Role;
+  jobTitle?: string;
   departmentId?: string;
   departmentName?: string;
   avatarUrl?: string;

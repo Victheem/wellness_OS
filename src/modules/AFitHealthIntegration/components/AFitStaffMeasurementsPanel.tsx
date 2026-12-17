@@ -1,13 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Bluetooth, Cloud, Info, LogIn } from 'lucide-react';
+import React from 'react';
+import { Bluetooth, Info } from 'lucide-react';
 import { AFIT_BIA_DISCLAIMER, AFIT_INTEGRATION_ENABLED } from '../config';
 import { defaultAFitSyncManager } from '../syncManager';
-import { AFitBodyCompositionRecord } from '../types';
-import {
-  signInWithGoogleForCloudSync,
-  subscribeCloudAuth
-} from '../cloud/firebaseClient';
-import { fetchMemberCloudRecordsForStaff } from '../cloud/firestoreRepository';
 
 interface AFitStaffMeasurementsPanelProps {
   memberId: string;
@@ -30,66 +24,19 @@ function formatDateTime(iso?: string): string {
 
 /**
  * Read-only additive panel inside Staff Member Profile -> Measurements tab.
- * Separates confirmed AFit home BIA scale imports cleanly from coach-recorded clinical assessments,
- * and reads live synced client records from Cloud Firestore when staff sign in with Google Cloud Sync.
+ * Separates confirmed AFit home BIA scale imports cleanly from coach-recorded clinical assessments.
  */
 export const AFitStaffMeasurementsPanel: React.FC<AFitStaffMeasurementsPanelProps> = ({
   memberId,
-  memberNumber,
   memberName
 }) => {
-  const [cloudEmail, setCloudEmail] = useState<string | null>(null);
-  const [cloudRecords, setCloudRecords] = useState<AFitBodyCompositionRecord[]>([]);
-  const [loadingCloud, setLoadingCloud] = useState(false);
-
-  useEffect(() => {
-    const unsub = subscribeCloudAuth(user => {
-      setCloudEmail(user?.email || null);
-    });
-    return unsub;
-  }, []);
-
-  useEffect(() => {
-    if (!cloudEmail || !memberNumber) {
-      setCloudRecords([]);
-      return;
-    }
-    let active = true;
-    setLoadingCloud(true);
-    fetchMemberCloudRecordsForStaff(memberNumber)
-      .then(recs => {
-        if (active) setCloudRecords(recs);
-      })
-      .finally(() => {
-        if (active) setLoadingCloud(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [cloudEmail, memberNumber]);
-
   if (!AFIT_INTEGRATION_ENABLED) return null;
 
   const connection = defaultAFitSyncManager.getConnection(memberId);
-  const localConfirmed = defaultAFitSyncManager
+  const confirmedRecords = defaultAFitSyncManager
     .getRecords(memberId)
-    .filter(r => r.ownershipStatus === 'confirmed');
-
-  // Merge cloud + local confirmed records by dedupKey/id
-  const mergedMap = new Map<string, AFitBodyCompositionRecord>();
-  for (const r of localConfirmed) mergedMap.set(r.dedupKey || r.id, r);
-  for (const r of cloudRecords) mergedMap.set(r.dedupKey || r.id, r);
-  const confirmedRecords = Array.from(mergedMap.values()).sort((a, b) =>
-    b.measuredAt.localeCompare(a.measuredAt)
-  );
-
-  const handleStaffCloudSignIn = async () => {
-    try {
-      await signInWithGoogleForCloudSync();
-    } catch (err) {
-      console.warn('[AFitStaff] Cloud sign-in cancelled or failed:', err);
-    }
-  };
+    .filter(r => r.ownershipStatus === 'confirmed')
+    .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt));
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
@@ -108,37 +55,19 @@ export const AFitStaffMeasurementsPanel: React.FC<AFitStaffMeasurementsPanelProp
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {cloudEmail ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold text-blue-700">
-              <Cloud className="h-3.5 w-3.5" />
-              {loadingCloud ? 'Loading Cloud DB...' : `Cloud DB Connected (${cloudRecords.length} cloud)`}
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={handleStaffCloudSignIn}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 text-[11px] font-bold text-blue-800 cursor-pointer"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>Sign in for Cloud Readings</span>
-            </button>
-          )}
-
-          <span
-            className={`rounded-full px-3 py-1 text-[11px] font-bold ${
-              connection?.status === 'connected' || cloudRecords.length > 0
-                ? 'bg-emerald-100 text-[#15803D]'
-                : 'bg-slate-100 text-slate-500'
-            }`}
-          >
-            {connection?.status === 'connected'
-              ? `Connected • Last sync ${formatDateTime(connection.lastSyncAt)}`
-              : cloudRecords.length > 0
-              ? `Cloud Synced • ${formatDateTime(cloudRecords[0].measuredAt)}`
-              : 'No AFit Scale Connected'}
-          </span>
-        </div>
+        <span
+          className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+            connection?.status === 'connected' || confirmedRecords.length > 0
+              ? 'bg-emerald-100 text-[#15803D]'
+              : 'bg-slate-100 text-slate-500'
+          }`}
+        >
+          {connection?.status === 'connected'
+            ? `Connected • Last sync ${formatDateTime(connection.lastSyncAt)}`
+            : confirmedRecords.length > 0
+            ? `AFit Synced • ${formatDateTime(confirmedRecords[0].measuredAt)}`
+            : 'No AFit Scale Connected'}
+        </span>
       </div>
 
       {confirmedRecords.length === 0 ? (
